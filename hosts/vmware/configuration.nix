@@ -7,14 +7,16 @@
   nixpkgs.hostPlatform = "x86_64-linux";
 
   mySystem = {
+    # Desktop
     desktop = {
       niri.enable = true;
       plasma.enable = false;
       dms.enable = true;
       vicinae.enable = true;
-      defaultSession = null; # Niri first, then Plasma when enabled.
+      defaultSession = null;
     };
 
+    # Applications
     apps = {
       firefox.enable = true;
       zen.enable = false;
@@ -38,6 +40,7 @@
       playerctl.enable = true;
     };
 
+    # Gaming
     gaming = {
       steam.enable = false;
       heroic.enable = false;
@@ -48,6 +51,7 @@
       mangohud.enable = false;
     };
 
+    # System tools
     system = {
       flatpak.enable = false;
       development.enable = true;
@@ -61,15 +65,12 @@
     grub.theme = "minegrub";
   };
 
-  # The configured desktops use Wayland. The headless package supplies the
-  # system daemon without the X11 session helper, vmmouse or vmblock mount.
+  # Wayland needs only the guest system service.
   virtualisation.vmware.guest = {
     enable = true;
     headless = true;
   };
 
-  # Workstation supplies a virtual SVGA device. Linux binds vmwgfx through
-  # PCI and the graphical modules enable Mesa via hardware.graphics.
   boot.loader = {
     efi.canTouchEfiVariables = true;
     grub = {

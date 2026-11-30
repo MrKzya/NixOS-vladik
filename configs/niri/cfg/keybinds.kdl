@@ -1,25 +1,22 @@
 binds {
 
-    // ────────────── Keybindings ──────────────
     // https://github.com/YaLTeR/niri/wiki/Configuration:-Key-Bindings
 
-    // ─── DankMaterialShell keybinds ───
+    // DankMaterialShell keybinds
     // https://duxlabs.dev/docs/dms/keybinds-ipc
 
     Mod+Shift+ESCAPE                     { show-hotkey-overlay; }
     ALT+Space repeat=false {spawn "vicinae" "toggle";}
-    // ─── Applications ───
-    //Mod+Return                          hotkey-overlay-title="Open Terminal: Alacritty" { spawn "alacritty"; }
+    // Applications
     Mod+Return                          hotkey-overlay-title="Open Terminal: kitty" { spawn "kitty"; }
     Mod+CTRL+Return                     hotkey-overlay-title="Open App Launcher: DMS" { spawn "dms" "ipc" "call" "launcher" "toggle"; }
     Mod+B                               hotkey-overlay-title="Open Browser: Zen" { spawn "zen-beta";}
     Mod+L                               hotkey-overlay-title="Lock Screen: DMS" { spawn "dms" "ipc" "call" "lock" "lock"; }
     Mod+Shift+Q                         hotkey-overlay-title="Session Menu: DMS" { spawn "dms" "ipc" "call" "powermenu" "toggle"; }
 
-    // Please choose your own file manager.
     Mod+E                               hotkey-overlay-title="File Manager: Nautilus" { spawn "nautilus"; }
 
-    // ─── Media Controls ───
+    // Media Controls
     XF86AudioRaiseVolume                allow-when-locked=true { spawn "dms" "ipc" "call" "audio" "increment" "5"; }
     XF86AudioLowerVolume                allow-when-locked=true { spawn "dms" "ipc" "call" "audio" "decrement" "5"; }
     XF86AudioMute                       allow-when-locked=true { spawn "dms" "ipc" "call" "audio" "mute"; }
@@ -29,21 +26,17 @@ binds {
     XF86AudioPlay                       allow-when-locked=true { spawn "dms" "ipc" "call" "mpris" "playPause"; }
     XF86AudioPause                      allow-when-locked=true { spawn "dms" "ipc" "call" "mpris" "playPause"; }
 
-    // ─── Brightness Controls ───
+    // Brightness Controls
     XF86MonBrightnessUp                 allow-when-locked=true { spawn "dms" "ipc" "call" "brightness" "increment" "5" ""; }
     XF86MonBrightnessDown               allow-when-locked=true { spawn "dms" "ipc" "call" "brightness" "decrement" "5" ""; }
 
-    // ─── Window Movement and Focus ───
+    // Window Movement and Focus
     Mod+Q                               { close-window; }
 
     Mod+Left                            { focus-column-left; }
-    //Mod+I                               { focus-workspace-up; }
     Mod+Right                           { focus-column-right; }
-    //Mod+L                               { focus-column-right; }
     Mod+Up                              { focus-workspace-up; }
-    //Mod+K                               { focus-workspace-down; }
     Mod+Down                            { focus-workspace-down; }
-    //Mod+J                               { focus-column-left; }
 
     Mod+CTRL+Left                       { move-column-left; }
     Mod+CTRL+H                          { move-column-left; }
@@ -69,7 +62,7 @@ binds {
     Mod+Shift+CTRL+UP                   { move-column-to-monitor-up; }
     Mod+Shift+CTRL+Down                 { move-column-to-monitor-down; }
 
-    // ─── Workspace Switching ───
+    // Workspace Switching
     Mod+WheelScrollDown                 cooldown-ms=150 { focus-workspace-down; }
     Mod+WheelScrollUp                   cooldown-ms=150 { focus-workspace-up; }
     Mod+CTRL+WheelScrollDown            cooldown-ms=150 { move-column-to-workspace-down; }
@@ -107,7 +100,7 @@ binds {
 
     Mod+TAB                             { focus-workspace-previous; }
 
-    // ─── Layout Controls ───
+    // Layout Controls
     Mod+CTRL+F                          { expand-column-to-available-width; }
     Mod+C                               { center-column; }
     Mod+CTRL+C                          { center-visible-columns; }
@@ -116,24 +109,23 @@ binds {
     Mod+Shift+Minus                     { set-window-height "-10%"; }
     Mod+Shift+Equal                     { set-window-height "+10%"; }
 
-    // ─── Modes ───
+    // Modes
     Mod+T                               { toggle-window-floating; }
     Mod+F                               { fullscreen-window; }
     Mod+W                               { toggle-column-tabbed-display; }
 
-    // ─── Screenshots ───
+    // Screenshots
     CTRL+Shift+1                        { screenshot; }
     CTRL+Shift+2                        { screenshot-screen; }
     CTRL+Shift+3                        { screenshot-window; }
 
-    // ─── Emergency Escape Key ───
-    // Use this when a fullscreen app blocks your keybinds.
-    // It disables any active keyboard shortcut inhibitor, restoring control.
+    // Emergency Escape Key
+    // Release a fullscreen app’s keyboard shortcut inhibitor.
     Mod+ESCAPE                          allow-inhibiting=false { toggle-keyboard-shortcuts-inhibit; }
 
-    // ─── Exit / Power ───
-    CTRL+ALT+Delete                     { quit; } // Also quits Niri
-    Mod+Shift+P                         { power-off-monitors; } // Turn off screens (useful for OLED or privacy)
+    // Exit / Power
+    CTRL+ALT+Delete                     { quit; }
+    Mod+Shift+P                         { power-off-monitors; }
     Mod+O                               repeat=false { toggle-overview; }
 
     XF86WakeUp { switch-layout "next"; }

@@ -1,11 +1,6 @@
 
 set -gx EDITOR nano
 
-# overwrite greeting
-# potentially disabling fastfetch
-#function fish_greeting
-#    # smth smth
-#end
 if type -q starship
     starship init fish | source
 end

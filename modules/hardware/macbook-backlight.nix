@@ -7,6 +7,11 @@ let
     runtimeInputs = [ pkgs.brightnessctl pkgs.coreutils pkgs.util-linux ];
     text = builtins.readFile ../../scripts/macbook-backlight.sh;
   };
+  suspendBacklight = pkgs.writeShellApplication {
+    name = "macbook-backlight-after-suspend";
+    runtimeInputs = [ pkgs.coreutils config.systemd.package ];
+    text = builtins.readFile ../../scripts/macbook-backlight-after-suspend.sh;
+  };
   plugin = pkgs.runCommand "macbook-backlight-dms-plugin" { } ''
     mkdir -p "$out"
     cp ${../../configs/dms/macbookBacklight/plugin.json} "$out/plugin.json"
@@ -23,6 +28,9 @@ in
 
   config = lib.mkIf (cfg.enable && config.mySystem.desktop.niri.enable) {
     environment.systemPackages = [ backlight ];
+    systemd.services.systemd-suspend.serviceConfig.ExecStartPost = lib.mkAfter [
+      "-${lib.getExe suspendBacklight}"
+    ];
     # systemd-backlight normally raises a restored display level of zero.
     services.udev.extraRules = ''
       SUBSYSTEM=="backlight", KERNEL=="intel_backlight", ENV{ID_BACKLIGHT_CLAMP}="0"

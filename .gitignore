@@ -1,4 +1,4 @@
-# Сборки, образы и состояние виртуальных машин
+# Builds and virtual machines
 result
 result-*
 *.qcow
@@ -24,7 +24,7 @@ core
 core.*
 OVMF_VARS*.fd
 
-# Локальные настройки и данные приложений
+# Local settings and application data
 *.local.nix
 *.local.json
 .env
@@ -64,7 +64,7 @@ wireguard/
 *_history
 *_history.*
 
-# Кеши, журналы и редакторы
+# Caches, logs and editors
 .direnv/
 .cache/
 cache/

@@ -1,4 +1,23 @@
-# Обновление MacBook Air с V2 до V3.1
+# Обновление MacBook Air T2
+
+## С V3.2 до V3.3
+
+В установленной NixOS откройте тот же checkout, который использовали для V3.2. Подключите изменения V3.3 из ветки `installer`, сохранив свои `*.local.nix`, `settings.local.json` и `hosts/macbook/firmware/`. Проверьте локальные изменения через `git status --short` перед обновлением checkout. Ссылка `path:` включает игнорируемые Git аппаратные файлы.
+
+```bash
+sudo nixos-rebuild build --no-update-lock-file --flake "path:$PWD#macbook"
+sudo nixos-rebuild test --no-update-lock-file --flake "path:$PWD#macbook"
+```
+
+`test` активирует V3.3 до перезагрузки без обновления загрузчика. Перезапустите графический сеанс, чтобы загрузить новый обработчик DMS. Проверьте [подсветку после suspend](MACBOOK-T2.md#проверка-после-suspend). После проверки закрепите V3.3 обычной активацией. Проверка Linux ESP выполнится перед записью загрузчика.
+
+```bash
+sudo nixos-rebuild switch --no-update-lock-file --flake "path:$PWD#macbook"
+```
+
+Предыдущее поколение доступно в GRUB. Переустановка и очистка поколений для этого обновления не требуются. Firmware можно подключить отдельно после проверки suspend.
+
+## С V2 до V3.1
 
 Команды рассчитаны на работающую NixOS V2 на `MacBookAir9,1` с ядром 6.18.55 и отдельным Linux ESP в `/boot`. Вся работа выполняется из установленной системы. Корень, домашний каталог, существующий пароль, APFS и macOS сохраняются. Во время обновления в новый загрузчик записывается только Linux ESP. NVRAM и Apple ESP остаются вне этой операции.
 

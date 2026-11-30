@@ -83,14 +83,38 @@ firmware_import() {
     fi
 
     mkdir -p -- "$destination" || return 1
+    if [[ ! -d $source ]]; then
+        "${progress_python:-python3}" - "$source" "$destination" "${selected[@]}" <<'PY'
+import shutil
+import sys
+import tarfile
+from pathlib import Path
+
+source, destination, *selected = sys.argv[1:]
+with tarfile.open(source, "r:*") as archive:
+    entries = {entry.name.removeprefix("./"): entry for entry in archive}
+    for selected_name in selected:
+        name = selected_name.removeprefix("./")
+        entry = entries[name]
+        visited = {name}
+        # t2linux deduplicates blobs using archive hardlinks.
+        while entry.islnk():
+            target = entry.linkname.removeprefix("./")
+            if "/" in target or target in visited or target not in entries:
+                sys.exit(f"Invalid firmware hardlink: {name}")
+            visited.add(target)
+            entry = entries[target]
+        if not entry.isfile() or entry.size == 0:
+            sys.exit(f"Expected a nonempty firmware file: {name}")
+        # Copy payloads only. Archive links and metadata never reach the filesystem.
+        with archive.extractfile(entry) as payload, (Path(destination) / name).open("wb") as output:
+            shutil.copyfileobj(payload, output)
+PY
+        return
+    fi
     for member in "${selected[@]}"; do
         name=${member#./}
-        if [[ -d $source ]]; then
-            cp -L -- "$source/$member" "$destination/$name" || return 1
-        else
-            # Extract bytes only. An archive entry can never set a destination pathname or symlink.
-            tar -xOf "$source" -- "$member" > "$destination/$name" || return 1
-        fi
+        cp -L -- "$source/$member" "$destination/$name" || return 1
         [[ -s $destination/$name ]] || { fail "Empty firmware file: $name"; return 1; }
     done
 }

@@ -19,7 +19,7 @@ printf '%s\n' '{"dankKbdLayout":{"enabled":true}}' > "$scratch/plugin"
 bash "$source_dir/scripts/dms-defaults.sh" plugin "$scratch/plugin"
 jq -e '.dankKbdLayout.enabled and .macbookBacklight.enabled' "$scratch/plugin" >/dev/null
 
-# The MacBook policy migrates stale V3.1 timeouts and preserves other settings.
+# Migrate suspend timeouts while preserving unrelated settings.
 printf '%s\n' '{"batterySuspendTimeout":0,"acSuspendTimeout":200,"currentTheme":"custom"}' > "$scratch/mac-settings"
 touch "$scratch/mac-settings.nixos-vladik-power-v1"
 bash "$source_dir/scripts/dms-defaults.sh" power-managed "$scratch/mac-settings" "$scratch/defaults"
@@ -60,11 +60,34 @@ bash "$scratch/backend" resume
 bash "$scratch/backend" idle
 bash "$scratch/backend" snapshot
 printf '0\n' > "$DISPLAY_LEVEL"
+sed "s@/sys/class@$scratch/sys@" "$source_dir/scripts/macbook-backlight-after-suspend.sh" > "$scratch/suspend"
+export TEST_LED=$scratch/sys/leds/:white:kbd_backlight
+
+# shellcheck disable=SC2329
+sleep() {
+    if [[ ! -e $TEST_LED/max_brightness ]]; then
+        printf '%s\n' "$KBD_MAX" > "$TEST_LED/max_brightness"
+        ln -s "$KBD_LEVEL" "$TEST_LED/brightness"
+    fi
+}
+# shellcheck disable=SC2329
+udevadm() {
+    [[ $* == "wait --timeout=1 $TEST_LED" ]]
+}
+# shellcheck disable=SC2329
+timeout() {
+    [[ $* == '2s systemctl start systemd-backlight@leds::white:kbd_backlight.service' ]] || return 1
+    printf '5864\n' > "$KBD_LEVEL"
+}
+export -f sleep udevadm timeout
+bash -euo pipefail "$scratch/suspend"
+[[ $(<"$KBD_LEVEL") == 147 ]]
 bash "$scratch/backend" wake
-[[ $(<"$KBD_LEVEL") == 5864 && $(<"$DISPLAY_LEVEL") == 8889 ]]
+[[ $(<"$KBD_LEVEL") == 147 && $(<"$DISPLAY_LEVEL") == 8889 ]]
+unset -f sleep udevadm timeout
 bash "$scratch/backend" idle
 XDG_RUNTIME_DIR=$scratch/reboot bash "$scratch/backend" init
-[[ $(<"$KBD_LEVEL") == 5864 ]]
+[[ $(<"$KBD_LEVEL") == 147 ]]
 printf '0\n' > "$KBD_LEVEL"
 XDG_RUNTIME_DIR=$scratch/next-reboot bash "$scratch/backend" init
 [[ $(<"$KBD_LEVEL") == 0 ]]
@@ -82,7 +105,7 @@ bash "$scratch/backend" snapshot
 printf '500\n' > "$KBD_LEVEL"
 printf '500\n' > "$DISPLAY_LEVEL"
 bash "$scratch/backend" wake
-[[ $(<"$KBD_LEVEL") == 0 && $(<"$DISPLAY_LEVEL") == 0 ]]
+[[ $(<"$KBD_LEVEL") == 500 && $(<"$DISPLAY_LEVEL") == 0 ]]
 bash "$scratch/backend" display-up
 [[ $(<"$DISPLAY_LEVEL") == 178 ]]
 

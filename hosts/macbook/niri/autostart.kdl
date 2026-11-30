@@ -1,2 +1,1 @@
-// DMS и Vicinae запускаются через systemd вместе с niri.service.
-// Добавляйте сюда автозапуск, нужный на Intel MacBook, через spawn-at-startup.
+// Host-specific autostart. DMS and Vicinae use systemd.

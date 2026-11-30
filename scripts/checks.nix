@@ -150,6 +150,10 @@ in
     && ((power thinkpad).batteryLockTimeout == 420)
     && ((power thinkpad).acLockTimeout == 900)
     && macbook.systemd.sleep.settings.Sleep.AllowSuspend
+    && lib.any (lib.hasInfix "macbook-backlight-after-suspend")
+        (macbook.systemd.services.systemd-suspend.serviceConfig.ExecStartPost or [ ])
+    && !lib.any (lib.hasInfix "macbook-backlight-after-suspend")
+        (thinkpad.systemd.services.systemd-suspend.serviceConfig.ExecStartPost or [ ])
     && macbook.services.logind.settings.Login.HandleLidSwitchExternalPower == "suspend"
     && macbook.services.logind.settings.Login.IdleAction == "ignore"
     && !macWithoutSuspend.systemd.sleep.settings.Sleep.AllowSuspend
@@ -203,7 +207,7 @@ in
 
   installer = pkgs.runCommand "installer-fixtures" { nativeBuildInputs = [ pkgs.bash pkgs.jq pkgs.shellcheck pkgs.python3 ]; } ''
     cd ${../.}
-    shellcheck -x install.sh installer/tests/{run,efi}.sh scripts/{verify-linux-esp,macbook-backlight,dms-defaults,test-laptop-power}.sh
+    shellcheck -x install.sh installer/tests/{run,efi}.sh scripts/{verify-linux-esp,macbook-backlight,macbook-backlight-after-suspend,dms-defaults,test-laptop-power}.sh
     bash installer/tests/run.sh
     bash installer/tests/efi.sh
     python installer/tests/test_progress.py

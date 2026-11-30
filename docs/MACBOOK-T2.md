@@ -25,6 +25,71 @@ curl --fail --max-time 10 https://cache.nixos.org/nix-cache-info
 bluetoothctl show
 ```
 
+### Импорт Sequoia в установленную NixOS
+
+1. В Sequoia скачайте скрипт firmware из инструкции t2linux для macOS. Запустите `bash "$HOME/Downloads/firmware.sh"` в Terminal, если сохранили скрипт под этим именем. Выберите **Create a tarball** и перенесите полученный `firmware.tar` с помощью внешнего носителя в `~/Downloads/` на NixOS. Этот режим не записывает файлы на Apple ESP. [Скачать firmware.sh](https://wiki.t2linux.org/tools/firmware.sh) · [Инструкция t2linux](https://wiki.t2linux.org/guides/wifi-bluetooth/#on-macos)
+2. В установленной NixOS выполните блок из корня рабочего checkout. Он использует фильтр установщика для MacBookAir9,1 и останавливается при наличии ранее импортированной копии.
+
+```bash
+bash -s -- "$HOME/Downloads/firmware.tar" <<'BASH'
+set -euo pipefail
+umask 077
+model=$(cat /sys/class/dmi/id/product_name)
+[[ $model == MacBookAir9,1 ]]
+test -f "$1"
+source ./installer/configuration.sh
+fail() { printf '%s\n' "$*" >&2; return 1; }
+destination=hosts/macbook/firmware/brcm
+git check-ignore "$destination" hosts/macbook/hardware-configuration.local.nix
+if [[ -e $destination || -L $destination ]]; then
+  printf '%s\n' 'Firmware directory already exists.' >&2
+  exit 1
+fi
+mkdir -p -- "${destination%/*}"
+staging=$(mktemp -d "${destination%/*}/.brcm.XXXXXXXX")
+trap 'rm -rf -- "$staging"' EXIT
+firmware_import "$1" "$staging"
+mv -T --no-clobber -- "$staging" "$destination"
+test ! -e "$staging"
+BASH
+```
+
+3. Создайте `hosts/macbook/hardware-configuration.local.nix` со следующим содержимым. Если модуль уже есть, перенесите в него две настройки, сохранив остальные параметры и добавив `lib` к аргументам при необходимости.
+
+```nix
+{ lib, ... }: {
+  mySystem.macbook.localFirmware.enable = lib.mkForce true;
+  hardware.apple-t2.firmware.enable = lib.mkForce false;
+}
+```
+
+4. Соберите профиль и перезагрузитесь в новое поколение, чтобы драйвер запросил firmware заново.
+
+```bash
+sudo nixos-rebuild build --no-update-lock-file --flake "path:$PWD#macbook"
+sudo nixos-rebuild boot --no-update-lock-file --flake "path:$PWD#macbook"
+sudo reboot
+```
+
+Архив, firmware и локальный модуль храните вне Git. Nix Store хранит копию firmware для драйвера, поэтому такое поколение и его зависимости следует оставить вне публичного бинарного кеша.
+
+### Диагностика после импорта
+
+```bash
+sudo journalctl -b -k | grep -Ei 'brcmfmac|hci_bcm4377|firmware|D3'
+nmcli -f DEVICE,TYPE,STATE device
+nmcli radio wifi on
+nmcli device wifi list --rescan yes
+nmcli --ask device wifi connect 'ИМЯ_СЕТИ'
+curl --noproxy '*' --fail --max-time 10 https://cache.nixos.org/nix-cache-info
+bluetoothctl list
+bluetoothctl show
+```
+
+`nmcli --ask` запрашивает пароль без записи в историю оболочки. Сверьте запрошенные в журнале имена файлов с содержимым `hosts/macbook/firmware/brcm`. Проверьте ответ HTTPS и повторное подключение после сна. Для Bluetooth проверьте сканирование, сопряжение и звук.
+
+При загруженной firmware и сбое ассоциации сравните бэкенды NetworkManager на одной сети. Добавьте `mySystem.macbook.wifiBackend = "wpa_supplicant";` в локальный модуль, пересоберите профиль и повторите проверки. Уберите эту строку для возврата к `iwd`. Если в журнале есть ошибка загрузки файла или тайм-аут командного кольца, сначала диагностируйте драйвер.
+
 ## Сон и пробуждение
 
 В V2 тайм-аут D3 у BCM4377 прерывал suspend. Без проблемной firmware `deep` восстанавливался после открытия крышки с задержкой ввода, а `s2idle` быстро просыпался от кнопки и не просыпался от крышки. Расход батареи не измерен. Случай повторного появления Enter наблюдался и без Broadcom. Для нового `t2bce` отдельно задокументирован сбой восстановления VHCI при быстрых циклах S3. Эти данные не устанавливают причину Enter и не описывают поведение `apple-bce` в V3. [Отчёт о D3 и Bluetooth](https://github.com/omacom/omarchy/issues/11264) · [Регрессия VHCI](https://github.com/t2linux/kernel/issues/24)
@@ -72,4 +137,16 @@ niri msg outputs
 
 В Niri 26.04 длина горизонтального свайпа зашита в алгоритме движения и выбора точки остановки. `mySystem.macbook.adjacentSwipe.enable = true;` включает экспериментальный патч этой же версии. Он ускоряет трёхпальцевый горизонтальный свайп и ограничивает итог соседней колонкой в обычном режиме. Включение требует сборки Niri. Двухпальцевая прокрутка, вертикальные жесты и переключение в обзоре остаются в штатном режиме. [Жесты Niri](https://github.com/niri-wm/niri/wiki/Configuration%3A-Gestures)
 
-После перехода на V3.2 проверьте блокировку перед сном, таймеры на обоих источниках питания, Fn после пробуждения, удержание клавиш яркости, восстановление обоих ручных уровней и читаемость Ly. Ручной suspend и открытие крышки проверены владельцем на V3.1. Поведение Wi‑Fi BCM4377, Bluetooth и экспериментального жеста требует отдельного прогона.
+На физическом MacBook Air 2020 владелец проверил V3.2, в том числе Fn, Command и Ctrl, шкалы яркости, ручной ноль, таймер 60 секунд, Ly, масштаб 1.6, сон по крышке и экспериментальный adjacentSwipe. Новую подсветку после suspend и работу BCM4377 с firmware из Sequoia предстоит проверить на этом устройстве.
+
+### Проверка после suspend
+
+Установите подсветку клавиатуры вручную на 0%, выполните `systemctl suspend` и разбудите MacBook. Сразу проверьте журнал и яркость LED. Для максимума 14660 ожидается 147. Повторите сон по крышке на зарядке и от батареи. Отдельно проверьте ручной ноль и выключение дисплея через DPMS при обычной работе. После 60 секунд бездействия подсветка клавиатуры должна снова гаснуть.
+
+```bash
+sudo journalctl -b -u systemd-suspend.service --no-pager
+cat /sys/class/leds/:white:kbd_backlight/{brightness,max_brightness}
+sudo journalctl -b -k | grep -Ei 'brcmfmac|hci_bcm4377|D3|suspend'
+```
+
+Сравните сон до и после импорта firmware. Если после импорта появились ошибки D3 и сбои сна, проверьте цикл с `mySystem.macbook.blacklistBroadcomWifi = true;` в локальном модуле и перезагрузкой. Уберите параметр, чтобы вернуть Wi-Fi. Если новая система не загружается, выберите рабочее поколение в GRUB.

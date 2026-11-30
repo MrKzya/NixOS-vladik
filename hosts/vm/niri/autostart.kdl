@@ -1,1 +1,1 @@
-// Автозапуска, специфичного для виртуальной машины, нет.
+// Host-specific autostart. DMS and Vicinae use systemd.

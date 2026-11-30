@@ -64,6 +64,14 @@ adjust() {
             return
             ;;
         wake)
+            if [[ $kind == keyboard ]]; then
+                # Record the post-suspend level without writing to the LED.
+                if (( current )); then
+                    printf '%s\n' "$current" > "$stored"
+                    rm -f -- "$auto_off"
+                fi
+                return
+            fi
             [[ -n $saved ]] || return 0
             target=$saved
             ;;

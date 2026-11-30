@@ -179,17 +179,28 @@ https_probe https://test.invalid >/dev/null
 grep -F -- '--connect-timeout 25 --max-time 50' "$work/curl-args" >/dev/null
 grep -Fx 'sleep 2' "$work/curl-args" >/dev/null
 mkdir "$work/broadcom"
-printf 'test\n' > "$work/broadcom/brcmfmac4377b3-pcie.apple,formosa.bin"
+printf 'firmware\n' > "$work/broadcom/brcmfmac4377b3-pcie.apple,other-board.bin"
+ln "$work/broadcom/brcmfmac4377b3-pcie.apple,other-board.bin" "$work/broadcom/brcmfmac4377b3-pcie.apple,formosa.bin"
 printf 'test\n' > "$work/broadcom/brcmfmac4377b3-pcie.apple,formosa-xyz.txt"
 printf 'test\n' > "$work/broadcom/brcmfmac4377b3-pcie.apple,wrong-board.txt"
 printf 'test\n' > "$work/broadcom/brcmbt4377b3-apple,formosa.bin"
-(cd "$work/broadcom" && tar -cf "$work/firmware.tar" .)
+# Match the archive order used by t2linux for a deduplicated payload.
+(cd "$work/broadcom" && tar -cf "$work/firmware.tar" \
+    ./brcmfmac4377b3-pcie.apple,other-board.bin ./brcmfmac4377b3-pcie.apple,formosa.bin \
+    ./brcmfmac4377b3-pcie.apple,formosa-xyz.txt ./brcmfmac4377b3-pcie.apple,wrong-board.txt \
+    ./brcmbt4377b3-apple,formosa.bin)
 firmware_import "$work/firmware.tar" "$work/imported"
+cmp "$work/broadcom/brcmfmac4377b3-pcie.apple,other-board.bin" "$work/imported/brcmfmac4377b3-pcie.apple,formosa.bin"
+[[ ! -e $work/imported/brcmfmac4377b3-pcie.apple,other-board.bin ]]
 [[ -s $work/imported/brcmbt4377b3-apple,formosa.bin ]]
 [[ ! -e $work/imported/brcmfmac4377b3-pcie.apple,wrong-board.txt ]]
 rm -- "$work/broadcom/brcmfmac4377b3-pcie.apple,formosa-xyz.txt"
 (cd "$work/broadcom" && tar -cf "$work/missing.tar" .)
 reject firmware_import "$work/missing.tar" "$work/incomplete"
+ln -s /etc/passwd "$work/broadcom/brcmfmac4377b3-pcie.apple,formosa-xyz.txt"
+(cd "$work/broadcom" && tar -cf "$work/symlink.tar" .)
+reject firmware_import "$work/symlink.tar" "$work/symlink"
+[[ ! -e $work/symlink/brcmfmac4377b3-pcie.apple,formosa-xyz.txt ]]
 
 printf 'Interactive selection persists through menus and dry-run\n'
 settings='{"hostname":"nixos-test","user":"emptyfixture","timezone":"UTC","locale":"en_US.UTF-8",

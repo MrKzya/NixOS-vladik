@@ -11,14 +11,16 @@
   nixpkgs.hostPlatform = "x86_64-linux";
 
   mySystem = {
+    # Desktop
     desktop = {
       niri.enable = true;
       plasma.enable = false;
       dms.enable = true;
       vicinae.enable = true;
-      defaultSession = null; # Niri first, then Plasma when enabled.
+      defaultSession = null;
     };
 
+    # Applications
     apps = {
       firefox.enable = true;
       zen.enable = false;
@@ -42,6 +44,7 @@
       playerctl.enable = true;
     };
 
+    # Gaming
     gaming = {
       steam.enable = false;
       heroic.enable = false;
@@ -52,6 +55,7 @@
       mangohud.enable = false;
     };
 
+    # System tools
     system = {
       flatpak.enable = false;
       development.enable = true;

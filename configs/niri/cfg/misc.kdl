@@ -12,7 +12,6 @@
 
 
     debug {
-        // Keep the existing activation behavior until it is tested with DMS.
         honor-xdg-activation-with-invalid-serial
     }
 
