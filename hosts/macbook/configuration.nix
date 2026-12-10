@@ -18,6 +18,7 @@
     # Desktop
     desktop = {
       niri.enable = true;
+      driftwm.enable = true;
       plasma.enable = false;
       dms.enable = true;
       vicinae.enable = true;

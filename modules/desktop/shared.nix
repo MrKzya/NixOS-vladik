@@ -4,21 +4,23 @@ let
   cfg = config.mySystem;
   desktop = cfg.desktop;
   cursorSize = cfg.cursor.size;
-  enabled = desktop.niri.enable || desktop.plasma.enable;
+  enabled = desktop.niri.enable || desktop.plasma.enable || desktop.driftwm.enable;
   session =
     if desktop.defaultSession != null then desktop.defaultSession
     else if desktop.niri.enable then "niri"
-    else "plasma";
+    else if desktop.plasma.enable then "plasma"
+    else "driftwm";
   enableComponent = name: lib.mkEnableOption name // { default = true; };
 in
 {
   options.mySystem.desktop = {
     niri.enable = enableComponent "Niri";
+    driftwm.enable = lib.mkEnableOption "experimental DriftWM session";
     plasma.enable = lib.mkEnableOption "KDE Plasma";
     dms.enable = enableComponent "DMS in the Niri session";
     vicinae.enable = enableComponent "Vicinae in the Niri session";
     defaultSession = lib.mkOption {
-      type = lib.types.nullOr (lib.types.enum [ "niri" "plasma" ]);
+      type = lib.types.nullOr (lib.types.enum [ "niri" "plasma" "driftwm" ]);
       default = null;
       description = "NixOS default session. Null prefers Niri when enabled. Ly remembers the last selection.";
     };
@@ -29,7 +31,8 @@ in
       assertions = [{
         assertion = desktop.defaultSession == null
           || (desktop.defaultSession == "niri" && desktop.niri.enable)
-          || (desktop.defaultSession == "plasma" && desktop.plasma.enable);
+          || (desktop.defaultSession == "plasma" && desktop.plasma.enable)
+          || (desktop.defaultSession == "driftwm" && desktop.driftwm.enable);
         message = "mySystem.desktop.defaultSession must be null or select an enabled desktop.";
       }];
       systemd.defaultUnit = if enabled then "graphical.target" else "multi-user.target";

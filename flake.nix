@@ -30,6 +30,10 @@
       url = "github:NixOS/nixos-hardware/875776f0252fcb8618bb948640a0d1f7a5b362be";
       inputs.nixpkgs.follows = "t2-kernel-nixpkgs";
     };
+    driftwm = {
+      url = "github:malbiruk/driftwm/8ca15cc11c03e0150fc108b8acf5b8f05987a2f1";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
     t2fanrd = {
       url = "github:GnomedDev/T2FanRD";
       inputs.nixpkgs.follows = "nixpkgs";
@@ -52,6 +56,8 @@
             ./modules/boot/grub.nix
             ./modules/desktop/shared.nix
             ./modules/desktop/niri.nix
+            inputs.driftwm.nixosModules.driftwm
+            ./modules/desktop/driftwm.nix
             ./modules/desktop/plasma.nix
             (hostDir + "/configuration.nix")
           ]

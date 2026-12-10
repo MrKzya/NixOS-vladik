@@ -30,17 +30,16 @@ let
     (mapFor "Browser tabs and navigation" browser {
       Super-t = "Ctrl-t"; Super-w = "Ctrl-w"; Super-Shift-t = "Ctrl-Shift-t";
       Super-l = "Ctrl-l"; Super-r = "Ctrl-r"; Super-Shift-r = "Ctrl-Shift-r";
-      Super-n = "Ctrl-n"; Super-o = "Ctrl-o";
+      Super-n = "Ctrl-n";
     })
     (mapFor "VS Code" editor {
       Super-w = "Ctrl-w"; Super-Shift-t = "Ctrl-Shift-t";
       # Ctrl+T opens Quick Symbols in VS Code. Open a blank editor instead.
       Super-t = "Ctrl-n";
-      Super-n = "Ctrl-Shift-n"; Super-o = "Ctrl-o";
+      Super-n = "Ctrl-Shift-n";
     })
     (mapFor "Obsidian tabs and files" obsidian {
       Super-t = "Ctrl-t"; Super-w = "Ctrl-w"; Super-Shift-t = "Ctrl-Shift-t";
-      Super-o = "Ctrl-o";
     })
   ];
   mapping = pkgs.writeText "macbook-xremap.json" (builtins.toJSON {

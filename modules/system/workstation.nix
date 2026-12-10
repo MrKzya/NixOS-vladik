@@ -2,7 +2,7 @@
 
 let
   cfg = config.mySystem;
-  hasDesktop = cfg.desktop.niri.enable || cfg.desktop.plasma.enable;
+  hasDesktop = cfg.desktop.niri.enable || cfg.desktop.plasma.enable || cfg.desktop.driftwm.enable;
   wineLaunchers = cfg.gaming.heroic.enable || cfg.gaming.lutris.enable;
   mkSwitches = specs: lib.mapAttrs (name: enabled: {
     enable = lib.mkEnableOption "mySystem component ${name}" // { default = enabled; };

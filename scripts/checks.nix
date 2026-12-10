@@ -9,13 +9,16 @@ let
   checkDesktop = cfg:
     let
       desktop = cfg.mySystem.desktop;
-      graphical = desktop.niri.enable || desktop.plasma.enable;
+      graphical = desktop.niri.enable || desktop.plasma.enable || desktop.driftwm.enable;
       sessions = cfg.services.displayManager.sessionData.sessionNames or [ ];
       niriDms = desktop.niri.enable && desktop.dms.enable;
       niriVicinae = desktop.niri.enable && desktop.vicinae.enable;
     in
     (builtins.elem "niri" sessions == desktop.niri.enable)
     && (builtins.elem "plasma" sessions == desktop.plasma.enable)
+    && (builtins.elem "driftwm" sessions == desktop.driftwm.enable)
+    && ((cfg.systemd.user.services ? driftwm-vicinae) == (desktop.driftwm.enable && desktop.vicinae.enable))
+    && (!desktop.driftwm.enable || cfg.systemd.user.services.driftwm-notifications.wantedBy == [ "driftwm.service" ])
     && (cfg.services.displayManager.ly.enable == graphical)
     && (cfg.systemd.defaultUnit == (if graphical then "graphical.target" else "multi-user.target"))
     && (cfg.programs.dux-shell.enable == niriDms)
@@ -63,6 +66,7 @@ let
     niri = desktopCase { };
     plasma = desktopCase { niri.enable = false; plasma.enable = true; };
     both = desktopCase { plasma.enable = true; defaultSession = "plasma"; };
+    driftwm = desktopCase { niri.enable = false; driftwm.enable = true; };
     tty = desktopCase { niri.enable = false; };
     noVicinae = desktopCase { vicinae.enable = false; };
     noDms = desktopCase { dms.enable = false; };
@@ -108,6 +112,8 @@ in
 
   desktop-matrix = test "desktop-matrix" (
     lib.all checkDesktop (builtins.attrValues cases)
+    && cases.driftwm.services.displayManager.defaultSession == "driftwm"
+    && macbook.services.displayManager.defaultSession == "niri"
     && cases.both.services.displayManager.defaultSession == "plasma"
     && !cases.plasma.programs.steam.enable
     && !cases.plasma.hardware.graphics.enable32Bit
@@ -164,6 +170,7 @@ in
     && (macbook.security.wrappers.macbook-xremap.permissions == "u+rx,g+x,g-rw,o-rwx")
     && macbook.systemd.user.services.macbook-shortcuts.unitConfig.StartLimitBurst == 3
     && lib.hasInfix "Mod+Space repeat=false" (keybinds macbook)
+    && lib.hasInfix "Mod+O                               repeat=false { toggle-overview; }" (keybinds macbook)
     && lib.hasInfix "Mod+Tab { next-window; }" (keybinds macbook)
     && lib.hasInfix "Mod+Alt+TAB" (keybinds macbook)
     && lib.hasInfix "F24 repeat=false" (keybinds macbook)

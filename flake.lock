@@ -1,5 +1,26 @@
 {
   "nodes": {
+    "driftwm": {
+      "inputs": {
+        "nixpkgs": [
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1796917661,
+        "narHash": "sha256-ayMg1hPQmtsaDZWQXyCcS4E8KxH1ZHE3meDKPUWYRdY=",
+        "owner": "malbiruk",
+        "repo": "driftwm",
+        "rev": "8ca15cc11c03e0150fc108b8acf5b8f05987a2f1",
+        "type": "github"
+      },
+      "original": {
+        "owner": "malbiruk",
+        "repo": "driftwm",
+        "rev": "8ca15cc11c03e0150fc108b8acf5b8f05987a2f1",
+        "type": "github"
+      }
+    },
     "home-manager": {
       "inputs": {
         "nixpkgs": [
@@ -98,6 +119,7 @@
     },
     "root": {
       "inputs": {
+        "driftwm": "driftwm",
         "home-manager": "home-manager",
         "minegrub": "minegrub",
         "minegrub-world": "minegrub-world",
