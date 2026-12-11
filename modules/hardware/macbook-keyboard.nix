@@ -2,7 +2,8 @@
 
 let
   cfg = config.mySystem.macbook.macOSKeybindings;
-  enabled = cfg.enable && config.mySystem.desktop.niri.enable;
+  niri = cfg.enable && config.mySystem.desktop.niri.enable;
+  driftwm = cfg.enable && config.mySystem.desktop.driftwm.enable;
   group = "macbook-remap";
   upstream = lib.getExe pkgs.xremap.niri;
   internalName = "Apple Inc. Apple Internal Keyboard / Trackpad";
@@ -71,41 +72,47 @@ in
     };
   };
 
-  config = lib.mkIf enabled {
-    users.groups.${group} = { };
-    boot.kernelModules = [ "uinput" ];
-    # hid_apple's media-first mode leaves F1–F12 available while Fn is held.
-    boot.extraModprobeConfig = "options hid_apple fnmode=1";
-    services.udev.extraRules = ''
-      SUBSYSTEM=="input", KERNEL=="event*", ENV{ID_INPUT_KEYBOARD}=="1", GROUP="${group}", MODE="0660"
-      SUBSYSTEM=="input", KERNEL=="event*", ENV{ID_INPUT_KEYBOARD}=="1", ENV{ID_INPUT_TOUCHPAD}!="1", ATTRS{name}=="${internalName}", PROGRAM=="${hasFn} %p", SYMLINK+="input/macbook-internal-keyboard"
-      SUBSYSTEM=="misc", KERNEL=="uinput", GROUP="${group}", MODE="0660", OPTIONS+="static_node=uinput"
-    '';
-    security.wrappers.macbook-xremap = {
-      source = upstream;
-      owner = config.mySystem.user;
-      inherit group;
-      # Linux requires S_IXGRP for setgid on exec; membership is confined to this wrapper.
-      permissions = "u+rx,g+x,g-rw,o-rwx";
-      setgid = true;
-    };
-    systemd.user.services.macbook-shortcuts = {
-      description = "MacBook app shortcuts for Niri";
-      wantedBy = [ "niri.service" ];
-      after = [ "niri.service" ];
-      partOf = [ "niri.service" ];
-      unitConfig = {
-        ConditionUser = config.mySystem.user;
-        ConditionEnvironment = "NIRI_SOCKET";
-        StartLimitIntervalSec = 30;
-        StartLimitBurst = 3;
+  config = lib.mkMerge [
+    (lib.mkIf (niri || driftwm) {
+      users.groups.${group} = { };
+      boot.kernelModules = [ "uinput" ];
+      services.udev.extraRules = ''
+        SUBSYSTEM=="input", KERNEL=="event*", ENV{ID_INPUT_KEYBOARD}=="1", GROUP="${group}", MODE="0660"
+        ${lib.optionalString niri ''
+          SUBSYSTEM=="input", KERNEL=="event*", ENV{ID_INPUT_KEYBOARD}=="1", ENV{ID_INPUT_TOUCHPAD}!="1", ATTRS{name}=="${internalName}", PROGRAM=="${hasFn} %p", SYMLINK+="input/macbook-internal-keyboard"
+        ''}
+        SUBSYSTEM=="misc", KERNEL=="uinput", GROUP="${group}", MODE="0660", OPTIONS+="static_node=uinput"
+      '';
+    })
+    (lib.mkIf niri {
+      # hid_apple's media-first mode leaves F1–F12 available while Fn is held.
+      boot.extraModprobeConfig = "options hid_apple fnmode=1";
+      security.wrappers.macbook-xremap = {
+        source = upstream;
+        owner = config.mySystem.user;
+        inherit group;
+        # Linux requires S_IXGRP for setgid on exec; membership is confined to this wrapper.
+        permissions = "u+rx,g+x,g-rw,o-rwx";
+        setgid = true;
       };
-      serviceConfig = {
-        ExecStartPre = "${upstream} --validate-config ${mapping}";
-        ExecStart = "${config.security.wrapperDir}/macbook-xremap --watch=device --no-window-logging --allow-launch=false ${mapping}";
-        Restart = "on-failure";
-        RestartSec = 2;
+      systemd.user.services.macbook-shortcuts = {
+        description = "MacBook app shortcuts for Niri";
+        wantedBy = [ "niri.service" ];
+        after = [ "niri.service" ];
+        partOf = [ "niri.service" ];
+        unitConfig = {
+          ConditionUser = config.mySystem.user;
+          ConditionEnvironment = "NIRI_SOCKET";
+          StartLimitIntervalSec = 30;
+          StartLimitBurst = 3;
+        };
+        serviceConfig = {
+          ExecStartPre = "${upstream} --validate-config ${mapping}";
+          ExecStart = "${config.security.wrapperDir}/macbook-xremap --watch=device --no-window-logging --allow-launch=false ${mapping}";
+          Restart = "on-failure";
+          RestartSec = 2;
+        };
       };
-    };
-  };
+    })
+  ];
 }
