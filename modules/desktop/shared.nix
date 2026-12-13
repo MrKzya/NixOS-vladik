@@ -74,7 +74,7 @@ in
       };
       services.displayManager.defaultSession = session;
       systemd.targets.getty.wants = [ "autovt@tty1.service" ];
-      systemd.services.display-manager = {
+      systemd.services.display-manager = lib.mkIf config.services.displayManager.ly.enable {
         after = [ "autovt@tty2.service" "getty@tty2.service" ];
         conflicts = lib.mkForce [ "autovt@tty2.service" "getty@tty2.service" ];
       };

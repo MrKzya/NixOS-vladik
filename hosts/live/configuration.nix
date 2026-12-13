@@ -49,12 +49,30 @@
     system = lib.mapAttrs (_: _: { enable = false; }) options.mySystem.system;
   };
 
+  programs.niri.package = pkgs.niri.overrideAttrs (old: {
+    patches = (old.patches or [ ]) ++ [ ../../modules/hardware/patches/niri-adjacent-swipe.patch ];
+  });
+
   services = {
-    displayManager.autoLogin = { enable = true; user = "live"; };
+    displayManager.ly.enable = lib.mkForce false;
+    greetd = {
+      enable = true;
+      settings = {
+        initial_session = {
+          command = "${config.programs.niri.package}/bin/niri-session";
+          user = config.mySystem.user;
+        };
+        default_session.command = "${lib.getExe' pkgs.coreutils "sleep"} infinity";
+      };
+    };
     getty.autologinUser = "live";
     openssh.enable = false;
     udisks2.enable = false;
   };
+
+  systemd.services.greetd.unitConfig.ConditionKernelCommandLine =
+    "!systemd.mask=display-manager.service";
+  systemd.targets.getty.wants = [ "getty@tty3.service" ];
 
   users.mutableUsers = false;
   users.users.live.hashedPassword = "";
