@@ -48,9 +48,10 @@ ui_profile() {
         macbook) index=2 ;;
         vmware) index=3 ;;
         vm) index=4 ;;
+        generic) index=5 ;;
     esac
     printf 'Suggested profile: %s\n' "${recommended:-none}"
-    select_item 'Hardware profile' "$index" thinkpad macbook vmware vm || return 1
+    select_item 'Hardware profile' "$index" thinkpad macbook vmware vm generic || return 1
     retry 'Load profile defaults' profile_load "$selection"
 }
 
@@ -90,15 +91,20 @@ ui_partition() {
 }
 
 ui_desktop() {
-    select_item 'Desktop environment' 0 'Niri + DMS' 'KDE Plasma' 'Niri + KDE Plasma' 'TTY' || return 0
-    local niri=false plasma=false
-    case "$selection" in
-        'Niri + DMS') niri=true ;;
-        'KDE Plasma') plasma=true ;;
-        'Niri + KDE Plasma') niri=true; plasma=true ;;
-    esac
-    settings=$(jq --argjson n "$niri" --argjson p "$plasma" \
-        '.desktop += {niri:{enable:$n},plasma:{enable:$p},defaultSession:null}' <<< "$settings")
+    local key
+    while true; do
+        select_item 'Toggle a desktop (all off = TTY)' 0 \
+            "Niri [$(component_value desktop.niri)]" \
+            "KDE Plasma [$(component_value desktop.plasma)]" \
+            "DriftWM (experimental) [$(component_value desktop.driftwm)]" || return 0
+        case "$selection" in
+            Niri*) key=niri ;;
+            KDE*) key=plasma ;;
+            DriftWM*) key=driftwm ;;
+        esac
+        settings=$(jq --arg key "$key" '.desktop[$key].enable |= not |
+            .desktop.defaultSession = null' <<< "$settings") || return 1
+    done
 }
 
 component_value() {
@@ -124,7 +130,7 @@ ui_components() {
         while true; do
             options=() keys=()
             if [[ $category == Desktop && $mode == toggle ]]; then
-                options+=('Choose Niri, KDE Plasma or TTY') keys+=(environment)
+                options+=('Choose desktop environments') keys+=(environment)
             fi
             while IFS='|' read -r group key label; do
                 [[ $group == "$category" ]] || continue
@@ -249,10 +255,17 @@ ui_plan() {
     fi
     printf 'DNS       %s\n' "$dns_mode"
     jq -r '"Hostname  \(.hostname)\nUser      \(.user)\nTime zone \(.timezone)\nLocale    \(.locale)\nGRUB      \(.theme)",
-      "Desktop   \([.desktop | select(.niri.enable or .plasma.enable) |
-        (. | select(.niri.enable) | "Niri"), (. | select(.plasma.enable) | "Plasma")] |
+      "Desktop   \([.desktop | (. | select(.niri.enable) | "Niri"), (. | select(.plasma.enable) | "Plasma"),
+        (. | select(.driftwm.enable) | "DriftWM (experimental)")] |
         if length == 0 then "TTY" else join(", ") end)", "Enabled components"' <<< "$settings" || return 1
     while IFS='|' read -r group key label; do
+        case "$key" in
+            desktop.dms)
+                [[ $(component_value desktop.niri) == true ]] || continue ;;
+            desktop.vicinae)
+                [[ $(component_value desktop.niri) == true ||
+                   $(component_value desktop.driftwm) == true ]] || continue ;;
+        esac
         value=$(component_value "$key") || return 1
         if [[ $value == true ]]; then
             printf '  %-12s %s\n' "$group" "$label"
@@ -295,7 +308,7 @@ ui_menu() {
         plan_save || { fail 'Could not save the installation plan.'; return 1; }
         printf '\n%s | Root: %s | EFI: %s\n' "$profile" "${root_dev:--}" "${esp_dev:--}"
         printf '%s\n' '1 Hardware profile' '2 Root partition' '3 EFI partition' '4 Hostname, user, locale' \
-            '5 Desktop environment' '6 Components and bootloader' '7 DNS and network check'
+            '5 Desktop environments' '6 Components and bootloader' '7 DNS and network check'
         [[ $profile != macbook ]] || printf '8 Broadcom firmware\n'
         printf '%s\n' 'Enter Review installation plan' 'q Quit'
         prompt 'Selection:' || return 1

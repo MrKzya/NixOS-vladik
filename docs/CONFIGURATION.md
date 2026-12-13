@@ -9,11 +9,11 @@
 | `hosts/<профиль>/niri/` | Дисплеи, масштаб, пользовательский автозапуск |
 | `modules/`, `home/`, `configs/` | Системные зависимости, Home Manager, оформление |
 
-В установленной системе `<профиль>` — имя выхода Flake из плана установки, независимо от имени компьютера. Для рабочей установки V2 поддерживается прежний `hardware-configuration.local.nix`. `path:` включает игнорируемые локальные модули. [Локальные данные](../SECURITY-AUDIT.md)
+В установленной системе `<профиль>` — имя выхода Flake из плана установки, независимо от имени компьютера. Установщик сохраняет выбранный коммит в detached HEAD. После публикации релиза для обновления явно указывайте `origin main`. Для рабочей установки V2 поддерживается прежний `hardware-configuration.local.nix`. `path:` включает игнорируемые локальные модули. [Локальные данные](../SECURITY-AUDIT.md)
 
 ```bash
 cd /etc/nixos/NixOS-vladik
-sudo git pull --ff-only
+sudo git pull --ff-only origin main
 sudo nixos-rebuild build --flake "path:$PWD#vmware"
 sudo nixos-rebuild boot --flake "path:$PWD#vmware"
 ```

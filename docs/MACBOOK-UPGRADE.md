@@ -2,7 +2,7 @@
 
 ## С V3.2 до V3.3
 
-В установленной NixOS откройте тот же checkout, который использовали для V3.2. Подключите изменения V3.3 из ветки `installer`, сохранив свои `*.local.nix`, `settings.local.json` и `hosts/macbook/firmware/`. Проверьте локальные изменения через `git status --short` перед обновлением checkout. Ссылка `path:` включает игнорируемые Git аппаратные файлы.
+В установленной NixOS откройте тот же checkout, который использовали для V3.2. После публикации подключите изменения из ветки `main`, сохранив свои `*.local.nix`, `settings.local.json` и `hosts/macbook/firmware/`. Проверьте локальные изменения через `git status --short` перед обновлением checkout. Ссылка `path:` включает игнорируемые Git аппаратные файлы.
 
 ```bash
 sudo nixos-rebuild build --no-update-lock-file --flake "path:$PWD#macbook"
@@ -30,12 +30,12 @@ V2 загружает `t2bce`. V3.1 использует подписанное 
 ```bash
 set -euo pipefail
 old=/etc/nixos/NixOS-vladik
-new=$HOME/NixOS-vladik-v3.1
+new=$HOME/NixOS-vladik-release
 test -f "$old/flake.nix"
 case "$(uname -r)" in 6.18.55*) ;; *) echo 'Expected the working 6.18.55 kernel.' >&2; exit 1 ;; esac
 test "$(cat /sys/class/dmi/id/product_name)" = MacBookAir9,1
 test ! -e "$new"
-git clone --single-branch --branch installer https://github.com/MrKzya/NixOS-vladik.git "$new"
+git clone --single-branch --branch main https://github.com/MrKzya/NixOS-vladik.git "$new"
 
 old_cfg="path:$old#nixosConfigurations.macbook.config"
 old_option() { nix eval --no-update-lock-file "$old_cfg.$1" "${@:2}"; }
@@ -52,7 +52,7 @@ sudo bash "$new/scripts/verify-linux-esp.sh" "$linux_esp" "$apple_esp"
 
 ## 2. Перенести локальные настройки
 
-V3.1 по-прежнему умеет загружать прежний аппаратный модуль из `hardware-configuration.local.nix`. Для обновления существующей системы используйте этот совместимый путь. Файлы `installer.local.nix`, `hardware.generated.local.nix` и `settings.local.json` предназначены для установки на пустой корень и здесь не нужны.
+Конфигурация загружает прежний аппаратный модуль из `hardware-configuration.local.nix`. Для обновления существующей системы используйте этот совместимый путь. Файлы `installer.local.nix`, `hardware.generated.local.nix` и `settings.local.json` предназначены для установки на пустой корень и здесь не нужны.
 
 ```bash
 local_dir=$new/hosts/macbook

@@ -13,6 +13,7 @@ let
       sessions = cfg.services.displayManager.sessionData.sessionNames or [ ];
       niriDms = desktop.niri.enable && desktop.dms.enable;
       niriVicinae = desktop.niri.enable && desktop.vicinae.enable;
+      driftVicinae = desktop.driftwm.enable && desktop.vicinae.enable;
     in
     (builtins.elem "niri" sessions == desktop.niri.enable)
     && (builtins.elem "plasma" sessions == desktop.plasma.enable)
@@ -31,7 +32,16 @@ let
       && lib.hasPrefix "/etc/profiles/per-user/%u/bin:" cfg.systemd.user.services.vicinae.environment.PATH
       && lib.hasSuffix "/bin" cfg.systemd.user.services.vicinae.environment.PATH
     ))
+    && ((home cfg).home.activation ? seedVicinae == (niriVicinae || driftVicinae))
+    && (builtins.elem "nodejs" (map lib.getName cfg.environment.systemPackages) == (niriVicinae || driftVicinae))
     && ((home cfg).home.activation ? applyDmsWallpaperDefault == niriDms)
+    && (!desktop.driftwm.enable || (
+      cfg.systemd.user.services.driftwm-lock.partOf == [ "driftwm.service" ]
+      && cfg.systemd.user.services.driftwm-dashboard.partOf == [ "driftwm.service" ]
+      && cfg.systemd.user.services.driftwm-polkit.partOf == [ "driftwm.service" ]
+      && cfg.xdg.portal.wlr.enable && cfg.services.pipewire.pulse.enable
+      && cfg.security.pam.services ? swaylock
+    ))
     && ((cfg.environment.etc ? "xdg/kxkbrc") == desktop.plasma.enable)
     && ((home cfg).xdg.dataFile ? "wallpapers/Next/metadata.json" == desktop.plasma.enable);
 
@@ -47,6 +57,24 @@ let
 
   macbook = hosts.macbook.config;
   thinkpad = hosts.thinkpad.config;
+  macCase = overrides: (hosts.macbook.extendModules {
+    modules = [ { mySystem.desktop = lib.mkForce ({
+      niri.enable = false;
+      driftwm.enable = false;
+      plasma.enable = false;
+      dms.enable = true;
+      vicinae.enable = true;
+      defaultSession = null;
+    } // overrides); } ];
+  }).config;
+  macNiri = macCase { niri.enable = true; };
+  macDrift = macCase { driftwm.enable = true; };
+  macPlasma = macCase { plasma.enable = true; };
+  macAll = macCase { niri.enable = true; driftwm.enable = true; plasma.enable = true; };
+  renamed = (hosts.macbook.extendModules {
+    modules = [ { mySystem.user = lib.mkForce "fixtureuser"; } ];
+  }).config;
+  driftKeys = cfg: (home cfg).wayland.windowManager.driftwm.settings.keybindings;
   power = cfg: import ../modules/power/dms-settings.nix cfg.mySystem.laptopPower;
   macNoRemap = (hosts.macbook.extendModules {
     modules = [ { mySystem.macbook.macOSKeybindings.enable = lib.mkForce false; } ];
@@ -67,6 +95,16 @@ let
     plasma = desktopCase { niri.enable = false; plasma.enable = true; };
     both = desktopCase { plasma.enable = true; defaultSession = "plasma"; };
     driftwm = desktopCase { niri.enable = false; driftwm.enable = true; };
+    niriDrift = desktopCase { driftwm.enable = true; };
+    driftNoVicinae = desktopCase { niri.enable = false; driftwm.enable = true; vicinae.enable = false; };
+    driftNoApps = (hosts.vm.extendModules {
+      modules = [
+        { mySystem.desktop = { niri.enable = lib.mkForce false; driftwm.enable = true; }; }
+        ({ options, ... }: {
+          mySystem.apps = lib.mapAttrs (_: _: { enable = lib.mkForce false; }) options.mySystem.apps;
+        })
+      ];
+    }).config;
     tty = desktopCase { niri.enable = false; };
     noVicinae = desktopCase { vicinae.enable = false; };
     noDms = desktopCase { dms.enable = false; };
@@ -112,6 +150,9 @@ in
 
   desktop-matrix = test "desktop-matrix" (
     lib.all checkDesktop (builtins.attrValues cases)
+    && lib.all checkDesktop [ macNiri macDrift macPlasma macAll renamed ]
+    && (driftKeys cases.driftNoVicinae)."mod+space" == "none"
+    && lib.all (key: (driftKeys cases.driftNoApps).${key} == "none") [ "mod+b" "mod+e" "mod+return" "XF86AudioPlay" ]
     && cases.driftwm.services.displayManager.defaultSession == "driftwm"
     && macbook.services.displayManager.defaultSession == "niri"
     && cases.both.services.displayManager.defaultSession == "plasma"
@@ -129,6 +170,40 @@ in
     && lib.all (pkg: !(builtins.elem pkg (packageNames cases.noApps)))
       [ "firefox" "zen-beta" "nautilus" "kitty" "vscode" "starship" "fastfetch" "steam" ]
   );
+
+  macbook-desktops = test "macbook-desktops" (
+    !(macNiri.systemd.user.services ? driftwm-shortcuts)
+    && !(macDrift.systemd.user.services ? macbook-shortcuts)
+    && !(macPlasma.systemd.user.services ? macbook-shortcuts)
+    && macPlasma.systemd.user.services.macbook-plasma-shortcuts.partOf == [ "plasma-kwin_wayland.service" ]
+    && macAll.systemd.user.services.macbook-plasma-shortcuts.conflicts
+      == [ "macbook-shortcuts.service" "driftwm-shortcuts.service" ]
+    && macAll.systemd.user.services.driftwm-shortcuts.conflicts == [ "macbook-shortcuts.service" ]
+    && !(macNoRemap.systemd.user.services ? driftwm-shortcuts)
+    && ((driftKeys macNoRemap)."mod+s" or null) == null
+    && renamed.security.wrappers.driftwm-xremap.owner == "fixtureuser"
+    && (home renamed).home.homeDirectory == "/home/fixtureuser"
+    && lib.hasInfix "Mod+Alt+C " (keybinds macNiri)
+    && lib.all (key: (driftKeys macDrift).${key} == "none") [ "mod+a" "mod+c" "mod+s" "mod+t" "mod+w" ]
+    && (driftKeys macDrift)."mod+f" == "toggle-fullscreen"
+    && (driftKeys macDrift).XF86KbdBrightnessUp == "spawn macbook-backlight up"
+    && lib.elem "macbook-backlight" (map lib.getName macPlasma.environment.systemPackages)
+    && lib.hasInfix "suspend" macDrift.systemd.user.services.driftwm-lock.serviceConfig.ExecStart
+    && lib.hasInfix " --off " macDrift.systemd.user.services.driftwm-lock.serviceConfig.ExecStart
+    && macDrift.services.logind.settings.Login.HandleLidSwitch == "suspend"
+    && !(macDrift.systemd.user.services ? dms)
+  );
+
+  macbook-shortcut-configs = let
+    rules = search: pkgs.writeText "macbook-shortcuts.json" (builtins.toJSON {
+      keymap = import ../modules/hardware/macbook-app-keymap.nix { inherit lib search; };
+    });
+  in pkgs.runCommand "macbook-shortcut-configs" { } ''
+    ${lib.getExe pkgs.xremap.niri} --validate-config ${rules false}
+    ${lib.getExe pkgs.xremap.wlroots} --validate-config ${rules false}
+    ${lib.getExe pkgs.xremap.kde} --validate-config ${rules true}
+    touch "$out"
+  '';
 
   niri-optional-bindings = validateNiri "optional-bindings" (evaluate [{
     mySystem = {
@@ -212,7 +287,7 @@ in
     touch "$out"
   '';
 
-  installer = pkgs.runCommand "installer-fixtures" { nativeBuildInputs = [ pkgs.bash pkgs.jq pkgs.shellcheck pkgs.python3 ]; } ''
+  installer = pkgs.runCommand "installer-fixtures" { nativeBuildInputs = [ pkgs.bash pkgs.jq pkgs.shellcheck pkgs.python3 pkgs.git ]; } ''
     cd ${../.}
     shellcheck -x install.sh installer/tests/{run,efi}.sh scripts/{verify-linux-esp,macbook-backlight,macbook-backlight-after-suspend,dms-defaults,test-laptop-power}.sh
     bash installer/tests/run.sh

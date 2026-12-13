@@ -3,6 +3,19 @@
 let
   cfg = config.mySystem;
   session = [ "driftwm.service" ];
+  power = cfg.laptopPower or null;
+  laptop = power != null && power.enable;
+  backlight = cfg.macbook.keyboardBacklight.enable or false;
+  lock = "${lib.getExe pkgs.swaylock} -f -c 30272b";
+  backlightCommand = "/run/current-system/sw/bin/macbook-backlight";
+  onBattery = pkgs.writeShellScript "driftwm-on-battery" ''
+    if [[ $("${config.systemd.package}/bin/busctl" --system get-property \
+      org.freedesktop.UPower /org/freedesktop/UPower org.freedesktop.UPower OnBattery) == 'b true' ]]; then
+      exec "$@"
+    fi
+  '';
+  outputPower = "${lib.getExe pkgs.wlopm} --off \"*\"";
+  outputWake = "${lib.getExe pkgs.wlopm} --on \"*\"";
   bins = lib.makeBinPath [ pkgs.pulseaudio ];
   dashboard = pkgs.runCommand "driftwm-dashboard" { } ''
     mkdir -p "$out"
@@ -16,35 +29,13 @@ let
   '';
   xremap = lib.getExe pkgs.xremap.wlroots;
   shortcuts = pkgs.writeText "driftwm-xremap.json" (builtins.toJSON {
-    keymap = [
-      {
-        name = "Kitty clipboard";
-        application.only = [ "kitty" "net.kovidgoyal.kitty" ];
-        exact_match = true;
-        remap = {
-          Super-c = "Ctrl-Shift-c";
-          Super-v = "Ctrl-Shift-v";
-        };
-      }
-      {
-        name = "Command editing shortcuts";
-        exact_match = true;
-        remap = {
-          Super-a = "Ctrl-a";
-          Super-c = "Ctrl-c";
-          Super-v = "Ctrl-v";
-          Super-x = "Ctrl-x";
-          Super-z = "Ctrl-z";
-          Super-Shift-z = "Ctrl-Shift-z";
-          Super-y = "Ctrl-y";
-        };
-      }
-    ];
+    keymap = import ../hardware/macbook-app-keymap.nix { inherit lib; };
   });
 in
 lib.mkIf cfg.desktop.driftwm.enable {
   programs.driftwm.enable = true;
   services.upower.enable = true;
+  security.pam.services.swaylock = { };
 
   security.wrappers.driftwm-xremap = lib.mkIf (cfg.macbook.macOSKeybindings.enable or false) {
     source = xremap;
@@ -62,7 +53,7 @@ lib.mkIf cfg.desktop.driftwm.enable {
 
   environment.systemPackages = with pkgs; [
     grim slurp swaylock swaynotificationcenter wl-clipboard
-  ] ++ lib.optionals cfg.desktop.vicinae.enable [ vicinae ];
+  ];
 
   systemd.user.services = {
     driftwm-notifications = {
@@ -79,11 +70,21 @@ lib.mkIf cfg.desktop.driftwm.enable {
       after = session;
       partOf = session;
       unitConfig.ConditionEnvironment = "WAYLAND_DISPLAY";
-      serviceConfig.ExecStart = lib.escapeShellArgs [
+      serviceConfig.ExecStart = lib.escapeShellArgs ([
         (lib.getExe pkgs.swayidle) "-w"
-        "lock" "${lib.getExe pkgs.swaylock} -f -c 30272b"
-        "before-sleep" "${lib.getExe pkgs.swaylock} -f -c 30272b"
-      ];
+        "lock" lock
+        "before-sleep" (lib.optionalString backlight "${backlightCommand} snapshot; " + lock)
+      ] ++ lib.optionals backlight [
+        "after-resume" "${backlightCommand} wake"
+      ] ++ lib.optionals laptop ([
+        "timeout" (toString power.batteryDisplaySeconds) "${onBattery} ${outputPower}" "resume" outputWake
+        "timeout" (toString power.acDisplaySeconds) outputPower "resume" outputWake
+        "timeout" (toString (power.batteryDisplaySeconds + power.lockDelaySeconds)) "${onBattery} ${lock}"
+        "timeout" (toString (power.acDisplaySeconds + power.lockDelaySeconds)) lock
+      ] ++ lib.optionals power.suspend.enable [
+        "timeout" (toString power.batterySuspendSeconds)
+        "${onBattery} ${config.systemd.package}/bin/systemctl --no-block suspend"
+      ]));
     };
     driftwm-polkit = {
       description = "DriftWM Polkit authentication agent";

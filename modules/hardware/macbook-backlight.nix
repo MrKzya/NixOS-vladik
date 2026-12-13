@@ -2,6 +2,7 @@
 
 let
   cfg = config.mySystem.macbook.keyboardBacklight;
+  desktop = config.mySystem.desktop;
   backlight = pkgs.writeShellApplication {
     name = "macbook-backlight";
     runtimeInputs = [ pkgs.brightnessctl pkgs.coreutils pkgs.util-linux ];
@@ -26,7 +27,7 @@ in
     idle.enable = lib.mkEnableOption "60-second keyboard backlight idle timer in DMS" // { default = true; };
   };
 
-  config = lib.mkIf (cfg.enable && config.mySystem.desktop.niri.enable) {
+  config = lib.mkIf (cfg.enable) {
     environment.systemPackages = [ backlight ];
     systemd.services.systemd-suspend.serviceConfig.ExecStartPost = lib.mkAfter [
       "-${lib.getExe suspendBacklight}"
@@ -35,10 +36,11 @@ in
     services.udev.extraRules = ''
       SUBSYSTEM=="backlight", KERNEL=="intel_backlight", ENV{ID_BACKLIGHT_CLAMP}="0"
     '';
-    programs.dux-shell.plugins.macbookBacklight = lib.mkIf config.mySystem.desktop.dms.enable {
+    programs.dux-shell.plugins.macbookBacklight = lib.mkIf (desktop.niri.enable && desktop.dms.enable) {
       src = plugin;
     };
-    systemd.user.services.dms.serviceConfig.ExecStopPost = lib.mkIf config.mySystem.desktop.dms.enable
-      [ "${lib.getExe backlight} snapshot" ];
+    systemd.user.services.dms = lib.mkIf (desktop.niri.enable && desktop.dms.enable) {
+      serviceConfig.ExecStopPost = [ "${lib.getExe backlight} snapshot" ];
+    };
   };
 }

@@ -66,6 +66,7 @@
         };
 
       hosts = {
+        generic = mkHost ./hosts/generic;
         thinkpad = mkHost ./hosts/thinkpad;
         macbook = mkHost ./hosts/macbook;
         vm = mkHost ./hosts/vm;

@@ -1,13 +1,28 @@
 #!/usr/bin/env bash
 # shellcheck shell=bash
 
+project_revision() {
+    local status
+    local -a git_source=(git -c "safe.directory=$source_dir" -C "$source_dir")
+    if ! revision=$("${git_source[@]}" rev-parse --verify HEAD^{commit} 2>>"$log_file") ||
+       ! status=$("${git_source[@]}" status --porcelain --untracked-files=all 2>>"$log_file") ||
+       [[ -n $status ]]; then
+        fail 'Use a clean checkout of NixOS-vladik.'
+        return 1
+    fi
+}
+
 project_clone() {
-    [[ ! -e $work/repo ]] || return 0
+    if [[ -e $work/repo ]]; then
+        [[ $(git -C "$work/repo" rev-parse HEAD) == "$revision" ]]
+        return
+    fi
     local checkout
     checkout=$(mktemp -d "$work/checkout.XXXXXXXX") || return 1
-    if ! run git -c "safe.directory=$source_dir" clone --no-local --single-branch \
-        --branch installer -- "$source_dir" "$checkout" ||
-       ! run git -C "$checkout" remote set-url origin https://github.com/MrKzya/NixOS-vladik.git ||
+    if ! run git init --quiet "$checkout" ||
+       ! run git -c "safe.directory=$source_dir" -C "$checkout" fetch --no-tags -- "$source_dir" "$revision" ||
+       ! run git -C "$checkout" checkout --detach "$revision" ||
+       ! run git -C "$checkout" remote add origin https://github.com/MrKzya/NixOS-vladik.git ||
        ! mv -T -- "$checkout" "$work/repo"; then
         rm -rf -- "$checkout"
         return 1

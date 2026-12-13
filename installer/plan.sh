@@ -36,7 +36,7 @@ plan_load() {
             and all(.[]; type == "string" and length > 0));
         select(keys == ["dns","efi","firmware","profile","root","settings","version"]
           and .version == 1
-          and (.profile | IN("thinkpad","macbook","vmware","vm"))
+          and (.profile | IN("thinkpad","macbook","vmware","vm","generic"))
           and (.firmware | IN("none","live","archive","sonoma","ventura","monterey"))
           and (.dns | keys == ["addresses","mode"])
           and (.dns.mode | IN("system","yandex","cloudflare","google","custom"))
@@ -58,6 +58,8 @@ plan_load() {
             and all(to_entries[]; .key as $k | .value | sameShape($source[$k]))
             else true end);
         . as $defaults | $candidate |
+        (if .desktop | type == "object" and (has("driftwm") | not)
+         then .desktop.driftwm = {enable:false} else . end) |
         select(sameShape($defaults)
           and (.theme | IN("minegrub","world-selection","none"))
           and (.desktop.defaultSession == $defaults.desktop.defaultSession))

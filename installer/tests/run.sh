@@ -43,6 +43,7 @@ printf 'Hardware detection\n'
 [[ $(detect_profile '' '' vmware) == vmware ]]
 [[ $(detect_profile '' '' kvm) == vm ]]
 [[ -z $(detect_profile 'Apple Inc.' 'MacBookAir7,2' none) ]]
+[[ $(detect_profile 'ASUSTeK' 'Fixture' none) == generic ]]
 vendor='Apple Inc.' model='MacBookAir9,1' profile=vmware
 reject hardware_check
 
@@ -204,16 +205,28 @@ reject firmware_import "$work/symlink.tar" "$work/symlink"
 
 printf 'Interactive selection persists through menus and dry-run\n'
 settings='{"hostname":"nixos-test","user":"emptyfixture","timezone":"UTC","locale":"en_US.UTF-8",
-  "theme":"minegrub","desktop":{"niri":{"enable":true},"plasma":{"enable":false},
+  "theme":"minegrub","desktop":{"niri":{"enable":true},"plasma":{"enable":false},"driftwm":{"enable":false},
     "dms":{"enable":true},"vicinae":{"enable":true},"defaultSession":null},
   "components":{"apps":{"firefox":true},"gaming":{},"system":{},"hardware":{}}}'
 declare -A profile_settings
 nix_cmd() { fail_test 'profile should be loaded from saved options'; }
 profile_settings[vmware]=${settings/minegrub/none}
 ui_components <<< $'2\n1\n0\n0' >/dev/null
-ui_desktop <<< '3' >/dev/null
-jq -e '.components.apps.firefox == false and .desktop.niri.enable and .desktop.plasma.enable' \
+ui_desktop <<< $'3\n2\n0' >/dev/null
+jq -e '.components.apps.firefox == false and .desktop.niri.enable and .desktop.plasma.enable and .desktop.driftwm.enable' \
     <<< "$settings" >/dev/null
+(
+    ui_desktop <<< $'1\n2\n0' >/dev/null
+    jq -e '(.desktop.niri.enable | not) and (.desktop.plasma.enable | not) and .desktop.driftwm.enable' \
+        <<< "$settings" >/dev/null
+    ui_plan > "$work/drift-only"
+    grep -F 'Desktop   DriftWM (experimental)' "$work/drift-only" >/dev/null
+    reject grep -F DankMaterialShell "$work/drift-only"
+    ui_desktop <<< $'3\n0' >/dev/null
+    ui_plan > "$work/tty-only"
+    grep -F 'Desktop   TTY' "$work/tty-only" >/dev/null
+    reject grep -F Vicinae "$work/tty-only"
+)
 profile_load vmware
 [[ $(jq -r .theme <<< "$settings") == none ]]
 profile_load macbook
@@ -223,11 +236,17 @@ getent() { return 2; }
 ui_menu <<< '' > "$work/dry-run"
 grep -F 'Dry run complete' "$work/dry-run" >/dev/null
 grep -F 'compress=zstd:3,noatime' "$work/dry-run" >/dev/null
+grep -F 'Niri, Plasma, DriftWM (experimental)' "$work/dry-run" >/dev/null
 cmp "$saved_plan" "$export_plan"
 settings=$(jq '.components.apps.firefox = true' <<< "$settings")
 fixture=$(jq '.blockdevices[4].name = "/dev/nvme9n1p66"' "$tests/disks.json")
 plan_load "$export_plan" >/dev/null
 [[ $root_dev == /dev/nvme9n1p66 && $(jq -r .components.apps.firefox <<< "$settings") == false ]]
+jq 'del(.settings.desktop.driftwm)' "$export_plan" > "$work/legacy.json"
+plan_load "$work/legacy.json" >/dev/null
+jq -e '.desktop.driftwm.enable == false' <<< "$settings" >/dev/null
+plan_load "$export_plan" >/dev/null
+jq -e '.desktop.driftwm.enable' <<< "$settings" >/dev/null
 fixture=$(jq '.blockdevices[0].ptuuid = "20000000-0000-0000-0000-000000000000"' "$tests/disks.json")
 plan_load "$export_plan" > "$work/changed-disk"
 [[ -z $root_dev && -z $esp_dev ]]
@@ -244,6 +263,33 @@ dry_run=false
     reject ui_confirm <<< 'install'
     ui_confirm <<< 'INSTALL' > "$work/confirmed"
     grep -F 'Type INSTALL to continue:' "$work/confirmed" >/dev/null
+)
+
+printf 'Source pinning and dirty checkout rejection\n'
+(
+    git() {
+        case "${*: -1}" in
+            'HEAD^{commit}') printf '%s\n' aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa ;;
+            --untracked-files=all) printf '%s' "${dirty:-}" ;;
+            *) return 2 ;;
+        esac
+    }
+    project_revision
+    [[ $revision == aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa ]]
+    dirty='?? unexpected'
+    reject project_revision
+    dirty='M  tracked'
+    reject project_revision
+)
+(
+    run() {
+        printf '%s\n' "$*" >> "$work/clone-commands"
+        [[ $* != *--branch* ]]
+    }
+    mv() { [[ $1 == -T ]]; command mv "$3" "$4"; }
+    project_clone
+    grep -F "fetch --no-tags -- $source_dir $revision" "$work/clone-commands" >/dev/null
+    grep -F "checkout --detach $revision" "$work/clone-commands" >/dev/null
 )
 
 printf 'T2 cache gate and missing object\n'

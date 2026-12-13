@@ -5,6 +5,7 @@
   dpkg,
   autoPatchelfHook,
   wrapGAppsHook3,
+  writeShellScriptBin,
   curl,
   fontconfig,
   glib,
@@ -25,6 +26,12 @@
   zlib,
 }:
 
+let
+  denyAuthorization = writeShellScriptBin "sudo" ''
+    printf '%s\n' 'Karing TUN authorization is unavailable on NixOS. Turn off TUN Mode to use System Proxy.' >&2
+    exit 1
+  '';
+in
 stdenv.mkDerivation (final: {
   pname = "karing";
   version = "1.2.26.2934";
@@ -65,8 +72,9 @@ stdenv.mkDerivation (final: {
   preFixup = ''
     addAutoPatchelfSearchPath "$out/lib/karing/lib" "${jdk_headless}/lib/openjdk/lib/server"
     # Flutter loads libcnativeapi.so via dlopen; it has no DT_NEEDED entry.
+    # The bundled TUN authorizer runs sudo by name to change the Store helper.
     gappsWrapperArgs+=(--prefix LD_LIBRARY_PATH : "$out/lib/karing/lib:$out/lib/karing"
-      --prefix PATH : "$out/libexec/karing:${lib.makeBinPath [ glib xdg-utils ]}")
+      --prefix PATH : "${lib.makeBinPath [ denyAuthorization ]}:$out/libexec/karing:${lib.makeBinPath [ glib xdg-utils ]}")
   '';
 
   installPhase = ''

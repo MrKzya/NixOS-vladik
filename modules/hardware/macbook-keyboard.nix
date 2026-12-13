@@ -4,6 +4,7 @@ let
   cfg = config.mySystem.macbook.macOSKeybindings;
   niri = cfg.enable && config.mySystem.desktop.niri.enable;
   driftwm = cfg.enable && config.mySystem.desktop.driftwm.enable;
+  plasma = cfg.enable && config.mySystem.desktop.plasma.enable;
   group = "macbook-remap";
   upstream = lib.getExe pkgs.xremap.niri;
   internalName = "Apple Inc. Apple Internal Keyboard / Trackpad";
@@ -22,29 +23,13 @@ let
     (( ((16#$lowWord >> 30) & 1) && ((16#$lowWord >> 57) & 1) )) || exit 1
     [[ $word =~ ^[[:xdigit:]]+$ ]] && (( (16#$word >> (key % 64)) & 1 ))
   '';
-  browser = [ "/(?i)^(firefox|firefox-esr|org\\.mozilla\\.firefox|zen|zen-beta|app\\.zen_browser\\.zen|chromium|google-chrome)$/" ];
-  editor = [ "/(?i)^(code|code-url-handler|com\\.visualstudio\\.code)$/" ];
-  obsidian = [ "/(?i)^(obsidian|md\\.obsidian\\.obsidian)$/" ];
-  # Use app ID matching without translating the modifier itself.
-  mapFor = name: only: remap: { inherit name remap; application = { inherit only; }; exact_match = true; };
-  keymap = [
-    (mapFor "Browser tabs and navigation" browser {
-      Super-t = "Ctrl-t"; Super-w = "Ctrl-w"; Super-Shift-t = "Ctrl-Shift-t";
-      Super-l = "Ctrl-l"; Super-r = "Ctrl-r"; Super-Shift-r = "Ctrl-Shift-r";
-      Super-n = "Ctrl-n";
-    })
-    (mapFor "VS Code" editor {
-      Super-w = "Ctrl-w"; Super-Shift-t = "Ctrl-Shift-t";
-      # Ctrl+T opens Quick Symbols in VS Code. Open a blank editor instead.
-      Super-t = "Ctrl-n";
-      Super-n = "Ctrl-Shift-n";
-    })
-    (mapFor "Obsidian tabs and files" obsidian {
-      Super-t = "Ctrl-t"; Super-w = "Ctrl-w"; Super-Shift-t = "Ctrl-Shift-t";
-    })
-  ];
+  kwin = lib.getExe pkgs.xremap.kde;
+  kwinUnit = [ "plasma-kwin_wayland.service" ];
+  plasmaMapping = pkgs.writeText "macbook-plasma-xremap.json" (builtins.toJSON {
+    keymap = import ./macbook-app-keymap.nix { inherit lib; search = true; };
+  });
   mapping = pkgs.writeText "macbook-xremap.json" (builtins.toJSON {
-    inherit keymap;
+    keymap = import ./macbook-app-keymap.nix { inherit lib; };
     modmap = lib.optional (cfg.fnKey != null) {
       name = "Fn tap on the verified internal keyboard";
       device.only = [ fnDevice ];
@@ -59,7 +44,7 @@ let
 in
 {
   options.mySystem.macbook.macOSKeybindings = {
-    enable = lib.mkEnableOption "MacBook Command shortcuts in Niri and supported apps";
+    enable = lib.mkEnableOption "MacBook Command shortcuts in supported graphical sessions";
     fnKey = lib.mkOption {
       type = lib.types.nullOr (lib.types.enum [ "KEY_FN" "KEY_WAKEUP" ]);
       default = "KEY_FN";
@@ -73,7 +58,7 @@ in
   };
 
   config = lib.mkMerge [
-    (lib.mkIf (niri || driftwm) {
+    (lib.mkIf (niri || driftwm || plasma) {
       users.groups.${group} = { };
       boot.kernelModules = [ "uinput" ];
       services.udev.extraRules = ''
@@ -109,6 +94,34 @@ in
         serviceConfig = {
           ExecStartPre = "${upstream} --validate-config ${mapping}";
           ExecStart = "${config.security.wrapperDir}/macbook-xremap --watch=device --no-window-logging --allow-launch=false ${mapping}";
+          Restart = "on-failure";
+          RestartSec = 2;
+        };
+      };
+    })
+    (lib.mkIf plasma {
+      security.wrappers.plasma-xremap = {
+        source = kwin;
+        owner = config.mySystem.user;
+        inherit group;
+        permissions = "u+rx,g+x,g-rw,o-rwx";
+        setgid = true;
+      };
+      systemd.user.services.macbook-plasma-shortcuts = {
+        description = "MacBook app shortcuts for Plasma";
+        wantedBy = kwinUnit;
+        after = kwinUnit;
+        partOf = kwinUnit;
+        conflicts = lib.optional niri "macbook-shortcuts.service"
+          ++ lib.optional driftwm "driftwm-shortcuts.service";
+        unitConfig.ConditionUser = config.mySystem.user;
+        serviceConfig = {
+          Environment = "TMPDIR=%t";
+          ExecStartPre = [
+            "${config.systemd.package}/bin/busctl --user --timeout=2 introspect org.kde.KWin /Scripting org.kde.kwin.Scripting"
+            "${kwin} --validate-config ${plasmaMapping}"
+          ];
+          ExecStart = "${config.security.wrapperDir}/plasma-xremap --desktop kde --watch=device --no-window-logging --allow-launch=false ${plasmaMapping}";
           Restart = "on-failure";
           RestartSec = 2;
         };

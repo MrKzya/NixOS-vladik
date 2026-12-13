@@ -277,12 +277,7 @@ main() {
     trap 'exit 130' INT
     trap 'exit 143' TERM HUP
 
-    if ! revision=$(git -c "safe.directory=$source_dir" -C "$source_dir" rev-parse HEAD 2>>"$log_file") ||
-       ! [[ $(git -c "safe.directory=$source_dir" -C "$source_dir" branch --show-current) == installer ]] ||
-       ! git -c "safe.directory=$source_dir" -C "$source_dir" diff --quiet HEAD; then
-        fail 'Use a clean checkout of the installer branch.'
-        return 1
-    fi
+    project_revision || return 1
     printf 'NixOS-vladik - Installation\nFull log: %s (tail -f from another terminal).\n' "$log_file"
     cache_options && retry 'Prepare project checkout' project_clone || return 1
     read_hardware

@@ -3,6 +3,7 @@
 let
   cfg = config.mySystem.laptopPower;
   dms = config.mySystem.desktop.niri.enable && config.mySystem.desktop.dms.enable;
+  driftwm = config.mySystem.desktop.driftwm.enable;
   lid = if cfg.suspend.enable then "suspend" else "ignore";
   seconds = default: description: lib.mkOption {
     type = lib.types.ints.positive;
@@ -11,7 +12,7 @@ let
 in
 {
   options.mySystem.laptopPower = {
-    enable = lib.mkEnableOption "laptop power defaults for Niri + DMS" // { default = true; };
+    enable = lib.mkEnableOption "laptop power defaults for Niri + DMS and DriftWM" // { default = true; };
     suspend.enable = lib.mkEnableOption "automatic battery and lid suspend" // { default = true; };
     batteryDisplaySeconds = seconds 120 "Display timeout on battery.";
     acDisplaySeconds = seconds 600 "Display timeout on mains power.";
@@ -23,8 +24,8 @@ in
     (lib.mkIf (config.mySystem ? macbook || !cfg.suspend.enable) {
       systemd.sleep.settings.Sleep.AllowSuspend = cfg.suspend.enable;
     })
-    (lib.mkIf dms {
-      # DMS owns idle actions, logind owns only the lid event.
+    (lib.mkIf (dms || driftwm) {
+      # Session services own idle actions. Logind handles the lid.
       services.logind.settings.Login = {
         IdleAction = "ignore";
         HandleLidSwitch = lid;
@@ -32,6 +33,8 @@ in
         HandleLidSwitchDocked = lid;
       };
 
+    })
+    (lib.mkIf dms {
       environment.etc."dms/cli-policy.json".text = builtins.toJSON {
         policy_version = 1;
         lock_settings = {
@@ -40,6 +43,8 @@ in
         };
       };
 
+    })
+    (lib.mkIf (dms || driftwm) {
       assertions = [{
         assertion = !cfg.suspend.enable ||
           cfg.batterySuspendSeconds >= cfg.batteryDisplaySeconds + cfg.lockDelaySeconds;

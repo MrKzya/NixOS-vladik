@@ -3,7 +3,7 @@
 let
   cfg = nixosConfig.mySystem;
   mac = cfg ? macbook;
-  backlight = cfg.desktop.niri.enable && (cfg.macbook.keyboardBacklight.enable or false);
+  backlight = cfg.macbook.keyboardBacklight.enable or false;
 in
 {
   wayland.windowManager.driftwm = {
@@ -98,6 +98,7 @@ in
         "mod+z" = "none";
         "mod+shift+z" = "none";
         "mod+y" = "none";
+        "mod+s" = "none";
       } // lib.optionalAttrs (!cfg.apps.playerctl.enable) {
         XF86AudioPlay = "none";
         XF86AudioPause = "none";

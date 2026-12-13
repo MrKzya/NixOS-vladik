@@ -24,6 +24,8 @@ detect_profile() {
         printf '%s\n' macbook
     elif [[ $vendor == *lenovo* && ${model,,} == *thinkpad* ]]; then
         printf '%s\n' thinkpad
+    elif [[ $vendor != *apple* && $virtualization == none ]]; then
+        printf '%s\n' generic
     fi
 }
 

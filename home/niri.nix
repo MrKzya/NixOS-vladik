@@ -4,7 +4,6 @@
 let
   cfg = nixosConfig.mySystem;
   enableDms = cfg.desktop.dms.enable;
-  enableVicinae = cfg.desktop.vicinae.enable;
   base = ../configs/niri;
   dms = ../configs/dms;
   configHome = config.xdg.configHome;
@@ -75,10 +74,6 @@ in
       seed (base + "/dms/${name}") "niri/dms/${name}"
     ) (builtins.attrNames (builtins.readDir (base + "/dms")))
   ));
-
-  home.activation.seedVicinae = lib.mkIf enableVicinae (
-    lib.hm.dag.entryAfter [ "linkGeneration" ] (seed ../configs/vicinae/settings.json "vicinae/settings.json")
-  );
 
   home.activation.dmsLaptopDefaults = lib.mkIf (enableDms && (laptopPower || macBacklight))
     (lib.hm.dag.entryAfter [ "seedDms" ] (

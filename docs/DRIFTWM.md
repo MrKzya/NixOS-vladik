@@ -25,7 +25,7 @@ sudo nixos-rebuild build --no-update-lock-file --flake "path:$PWD#macbook"
 | Раскладка и блокировка | Alt+Shift переключает US/RU. Command+Alt+L блокирует сеанс |
 | Выход в Ly | Ctrl+Alt+Delete |
 
-Холст DriftWM использует группы прилегающих окон и закладки. Command+1…4 открывает закладку, Command+Shift+1…4 сохраняет её. Колонки, вкладки колонок и динамические рабочие пространства Niri сохраняют свои сочетания в сеансе Niri. В DriftWM свой профиль xremap для сочетаний редактирования на US/RU. Профиль Niri с обработкой Fn запускается в сеансе Niri.
+Холст DriftWM использует группы прилегающих окон и закладки. Command+1…4 открывает закладку, Command+Shift+1…4 сохраняет её. Колонки, вкладки колонок и динамические рабочие пространства Niri сохраняют свои сочетания в сеансе Niri. В DriftWM свой профиль xremap для сочетаний редактирования на US/RU. Профили Niri, DriftWM и Plasma используют общие правила редактирования. В Niri и DriftWM Command+F остаётся привязкой полноэкранного режима, в Plasma передаёт Ctrl+F. В браузерах Command+W/T и Command+Shift+T управляют вкладками. Короткое нажатие Fn переключает раскладку в Niri. Для DriftWM можно использовать тот же evdev-ремап Fn в F24 и привязку `switch-layout next` после проверки устройства и удержания Fn на MacBook.
 
 Домашний экран — [Quickshell dashboard из закреплённого коммита DriftWM](https://github.com/malbiruk/driftwm/tree/8ca15cc11c03e0150fc108b8acf5b8f05987a2f1/extras/quickshell) с пастельной палитрой. Он размещён в начале холста и исключён из перебора окон. При входе камера начинает с центра холста. Dashboard показывает часы, календарь, заряд, Wi-Fi, Bluetooth, громкость, яркость, CPU, RAM, медиаплеер и трей, а также предоставляет меню питания. DMS остаётся в сеансе Niri. DriftWM сохраняет фон `assets/wallpapers/DriftWM.png` и масштаб 1.6 на `eDP-1`.
 
@@ -38,3 +38,5 @@ Vicinae использует существующие настройки, тем
 ```bash
 journalctl --user -b -u driftwm.service -u driftwm-vicinae.service -u driftwm-shortcuts.service -u driftwm-dashboard.service
 ```
+
+На ноутбуках с активным `mySystem.laptopPower` swayidle в DriftWM отключает экран через DPMS и блокирует сеанс с тайм-аутами из профиля. Автоматический suspend по таймеру применяется на батарее при включённом `mySystem.laptopPower.suspend.enable`. Поддержка подсветки и системное восстановление подсветки клавиатуры после сна доступны независимо от DMS. Таймер подсветки DMS действует только в сеансе Niri.

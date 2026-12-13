@@ -36,8 +36,7 @@ lib.mkIf niri {
     libnotify
     xwayland-satellite
     qt6.qtwayland
-  ] ++ lib.optionals dms [ pkgs.dux-gop ]
-    ++ lib.optionals vicinae [ pkgs.vicinae pkgs.nodejs ];
+  ] ++ lib.optionals dms [ pkgs.dux-gop ];
   fonts.packages = with pkgs; [ inter fira-code ];
   xdg.portal.extraPortals = [ pkgs.xdg-desktop-portal-gtk ];
 

@@ -5,7 +5,7 @@ let
   mac = cfg.macbook.macOSKeybindings.enable or false;
   fn = mac && (cfg.macbook.macOSKeybindings.fnKey or null) != null;
   backlight = cfg.macbook.keyboardBacklight.enable or false;
-  moved = [ "Mod+L" "Mod+T" "Mod+W" "Mod+TAB" ];
+  moved = [ "Mod+C" "Mod+L" "Mod+T" "Mod+W" "Mod+TAB" ];
   macBind = line:
     let
       key = builtins.match "([[:space:]]*)([^[:space:]]+)(.*)" line;
