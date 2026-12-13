@@ -1,4 +1,4 @@
-{ cfg, lib }:
+{ cfg, lib, fileManager ? null }:
 
 let
   source = builtins.readFile ../configs/niri/cfg/keybinds.kdl;
@@ -54,6 +54,9 @@ let
       if cfg.apps.firefox.enable then
         lib.replaceStrings [ "Open Browser: Zen" "zen-beta" ] [ "Open Browser: Firefox" "firefox" ] line
       else disabled
+    else if spawns "nautilus" && fileManager != null then
+      lib.replaceStrings [ "File Manager: Nautilus" "nautilus" ]
+        [ "File Manager: ${fileManager}" fileManager ] line
     else if (spawns "kitty" && !cfg.apps.kitty.enable)
       || (spawns "nautilus" && !cfg.apps.nautilus.enable)
       || (spawns "vicinae" && !cfg.desktop.vicinae.enable) then disabled

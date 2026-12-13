@@ -74,7 +74,19 @@
       };
     in
     {
-      nixosConfigurations = hosts;
+      nixosConfigurations = hosts // {
+        live = nixpkgs.lib.nixosSystem {
+          specialArgs = { inherit inputs; hostDir = ./hosts/live; };
+          modules = [
+            home-manager.nixosModules.home-manager
+            ./modules/system/base.nix
+            ./modules/system/workstation.nix
+            ./modules/desktop/shared.nix
+            ./modules/desktop/niri.nix
+            ./hosts/live/configuration.nix
+          ];
+        };
+      };
 
       packages.${system} = nixpkgs.lib.optionalAttrs (!(builtins.pathExists ./hosts/vm/installer.local.nix)) {
         vm = hosts.vm.config.system.build.vm;
