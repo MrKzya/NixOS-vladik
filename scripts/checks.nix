@@ -276,6 +276,7 @@ in
 
   minegrub = pkgs.runCommand "minegrub-fixtures" {
     nativeBuildInputs = [ pkgs.patch pkgs.perl pkgs.python3 ];
+    TZDIR = "${pkgs.tzdata}/share/zoneinfo";
   } ''
     cp ${pkgs.path}/nixos/modules/system/boot/loader/grub/install-grub.pl .
     chmod u+w install-grub.pl
