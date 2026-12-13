@@ -43,7 +43,7 @@
     bluetooth.enable = true;
     desktop.defaultSession = "niri";
     apps = lib.mapAttrs (name: _: {
-      enable = builtins.elem name [ "firefox" "kitty" ];
+      enable = builtins.elem name [ "firefox" "kitty" "starship" ];
     }) options.mySystem.apps;
     gaming = lib.mapAttrs (_: _: { enable = false; }) options.mySystem.gaming;
     system = lib.mapAttrs (_: _: { enable = false; }) options.mySystem.system;

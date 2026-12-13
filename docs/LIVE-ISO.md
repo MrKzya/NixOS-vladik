@@ -1,6 +1,6 @@
 # NixOS-vladik Live
 
-Портативный образ для ПК и ноутбуков x86_64 с UEFI или Legacy BIOS. Профиль `live` запускает Niri с DankMaterialShell, Vicinae, Kitty, Thunar и Firefox. Приложения и ресурсы оформления входят в образ. Для сайтов и других сетевых функций нужна сеть.
+Портативный образ для ПК и ноутбуков x86_64 с UEFI или Legacy BIOS. Профиль `live` запускает Niri с DankMaterialShell, Vicinae, Kitty, Thunar и Firefox. Приложения и ресурсы оформления входят в образ. Kitty использует существующую тему Kanagawa, Fish — общий `config.fish` и интерактивный промпт Starship. Для сайтов и других сетевых функций нужна сеть.
 
 ## Сборка
 
@@ -28,16 +28,28 @@ ls -lh result/iso/NixOS-vladik-live-x86_64.iso
 
 ## Проверка в QEMU
 
-Обычную загрузку и Copy to RAM можно проверить без сетевого адаптера и постоянного диска:
+Для графического сеанса используйте QEMU с поддержкой GTK, OpenGL и VirGL. Команда загружает образ как USB-устройство только для чтения, без сетевого адаптера и постоянного диска. [Графические устройства QEMU](https://www.qemu.org/docs/master/system/devices/virtio/virtio-gpu.html)
 
 ```bash
 iso="$PWD/result/iso/NixOS-vladik-live-x86_64.iso"
 qemu-system-x86_64 -machine q35 -m 8192 -smp 4 -nic none \
+  -display gtk,gl=on -vga none -device virtio-vga-gl \
   -device qemu-xhci -drive "if=none,id=live,format=raw,readonly=on,file=$iso" \
   -device usb-storage,drive=live,bootindex=1
 ```
 
 Для UEFI добавьте `-bios /путь/к/OVMF.fd`, используя файл объединённой прошивки OVMF для x86_64. Для проверки выберите каждый пункт меню отдельно. В сеансе проверьте запуск Firefox, Kitty и Thunar через Vicinae без сети. Команды `findmnt /iso` и `lsblk -o NAME,TYPE,FSTYPE,MOUNTPOINTS` показывают источник ISO и смонтированные устройства. В Copy to RAM у `/iso` должен быть тип `tmpfs`.
+
+В Kitty команда `status fish-path` покажет путь к Fish, а `type -q starship` проверит наличие Starship. `Alt+Space` открывает и закрывает Vicinae с темой Kanagawa. Состояние фонового сервера видно в `systemctl --user status vicinae.service`.
+
+`Oboi.jpg` в репозитории однотонный, поэтому по виду рабочий фон невозможно отличить от заливки того же цвета. Проверьте путь, который видит DMS:
+
+```bash
+dms ipc call wallpaper get
+readlink -f "$HOME/.local/share/wallpapers/Oboi.jpg"
+```
+
+Обе команды должны указывать на один и тот же `nixos-vladik-wallpaper.jpg` в `/nix/store`. [Состояние сеанса DMS 2.1.2](https://github.com/duxlabs-dev/dux-shell/blob/v2.1.2/quickshell/Common/SessionData.qml)
 
 ## Графика
 
