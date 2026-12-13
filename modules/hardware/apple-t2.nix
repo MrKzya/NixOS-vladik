@@ -29,9 +29,11 @@ in
       description = "Existing macOS ESP /dev/disk/by-partuuid/... (local module only).";
     };
     localFirmware.enable = lib.mkEnableOption "local Broadcom firmware from hosts/macbook/firmware/brcm";
+    wifiHostHandshake = lib.mkEnableOption "the brcmfmac station WPA handshake workaround";
     wifiBackend = lib.mkOption {
       type = lib.types.enum [ "iwd" "wpa_supplicant" ];
-      default = "iwd";
+      default = if cfg.wifiHostHandshake then "wpa_supplicant" else "iwd";
+      defaultText = lib.literalExpression ''if config.mySystem.macbook.wifiHostHandshake then "wpa_supplicant" else "iwd"'';
       description = "NetworkManager Wi-Fi backend for testing Broadcom associations.";
     };
     blacklistBroadcomWifi = lib.mkEnableOption "disable brcmfmac at boot while checking T2 suspend";
@@ -58,6 +60,11 @@ in
     };
 
     assertions = [
+      {
+        assertion = !cfg.wifiHostHandshake
+          || config.networking.networkmanager.wifi.backend == "wpa_supplicant";
+        message = "MacBook T2: wifiHostHandshake requires the wpa_supplicant NetworkManager backend.";
+      }
       {
         assertion = efi.efiSysMountPoint == "/boot" && (esp.fsType or null) == "vfat";
         message = "MacBook T2: mount the dedicated Linux FAT32 ESP at /boot.";
@@ -98,6 +105,8 @@ in
       esac
     '';
 
+    # Bit 13 disables station handshake offload without touching AP authentication.
+    boot.extraModprobeConfig = lib.mkIf cfg.wifiHostHandshake "options brcmfmac feature_disable=0x2000";
     boot.blacklistedKernelModules = lib.optionals cfg.blacklistBroadcomWifi [ "brcmfmac" "brcmfmac_wcc" ];
     zramSwap = lib.mkIf cfg.zram.enable { enable = true; memoryPercent = 50; };
 

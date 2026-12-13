@@ -182,26 +182,32 @@ grep -Fx 'sleep 2' "$work/curl-args" >/dev/null
 mkdir "$work/broadcom"
 printf 'firmware\n' > "$work/broadcom/brcmfmac4377b3-pcie.apple,other-board.bin"
 ln "$work/broadcom/brcmfmac4377b3-pcie.apple,other-board.bin" "$work/broadcom/brcmfmac4377b3-pcie.apple,formosa.bin"
-printf 'test\n' > "$work/broadcom/brcmfmac4377b3-pcie.apple,formosa-xyz.txt"
+printf 'test\n' > "$work/broadcom/brcmfmac4377b3-pcie.apple,formosa-RASP-m-6.11-X3.txt"
+printf 'clm\n' > "$work/broadcom/brcmfmac4377b3-pcie.apple,formosa-RASP-m-6.11.clm_blob"
+printf 'other\n' > "$work/broadcom/brcmfmac4377b3-pcie.apple,formosa2-X3.txt"
 printf 'test\n' > "$work/broadcom/brcmfmac4377b3-pcie.apple,wrong-board.txt"
 printf 'test\n' > "$work/broadcom/brcmbt4377b3-apple,formosa.bin"
 # Match the archive order used by t2linux for a deduplicated payload.
 (cd "$work/broadcom" && tar -cf "$work/firmware.tar" \
     ./brcmfmac4377b3-pcie.apple,other-board.bin ./brcmfmac4377b3-pcie.apple,formosa.bin \
-    ./brcmfmac4377b3-pcie.apple,formosa-xyz.txt ./brcmfmac4377b3-pcie.apple,wrong-board.txt \
+    ./brcmfmac4377b3-pcie.apple,formosa-RASP-m-6.11-X3.txt ./brcmfmac4377b3-pcie.apple,wrong-board.txt \
+    ./brcmfmac4377b3-pcie.apple,formosa-RASP-m-6.11.clm_blob ./brcmfmac4377b3-pcie.apple,formosa2-X3.txt \
     ./brcmbt4377b3-apple,formosa.bin)
 firmware_import "$work/firmware.tar" "$work/imported"
 cmp "$work/broadcom/brcmfmac4377b3-pcie.apple,other-board.bin" "$work/imported/brcmfmac4377b3-pcie.apple,formosa.bin"
 [[ ! -e $work/imported/brcmfmac4377b3-pcie.apple,other-board.bin ]]
 [[ -s $work/imported/brcmbt4377b3-apple,formosa.bin ]]
+[[ -s $work/imported/brcmfmac4377b3-pcie.apple,formosa-RASP-m-6.11-X3.txt ]]
+[[ -s $work/imported/brcmfmac4377b3-pcie.apple,formosa-RASP-m-6.11.clm_blob ]]
+[[ ! -e $work/imported/brcmfmac4377b3-pcie.apple,formosa2-X3.txt ]]
 [[ ! -e $work/imported/brcmfmac4377b3-pcie.apple,wrong-board.txt ]]
-rm -- "$work/broadcom/brcmfmac4377b3-pcie.apple,formosa-xyz.txt"
+rm -- "$work/broadcom/brcmfmac4377b3-pcie.apple,formosa-RASP-m-6.11-X3.txt"
 (cd "$work/broadcom" && tar -cf "$work/missing.tar" .)
 reject firmware_import "$work/missing.tar" "$work/incomplete"
-ln -s /etc/passwd "$work/broadcom/brcmfmac4377b3-pcie.apple,formosa-xyz.txt"
+ln -s /etc/passwd "$work/broadcom/brcmfmac4377b3-pcie.apple,formosa-RASP-m-6.11-X3.txt"
 (cd "$work/broadcom" && tar -cf "$work/symlink.tar" .)
 reject firmware_import "$work/symlink.tar" "$work/symlink"
-[[ ! -e $work/symlink/brcmfmac4377b3-pcie.apple,formosa-xyz.txt ]]
+[[ ! -e $work/symlink/brcmfmac4377b3-pcie.apple,formosa-RASP-m-6.11-X3.txt ]]
 
 printf 'Interactive selection persists through menus and dry-run\n'
 settings='{"hostname":"nixos-test","user":"emptyfixture","timezone":"UTC","locale":"en_US.UTF-8",

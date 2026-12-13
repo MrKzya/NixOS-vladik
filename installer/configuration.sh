@@ -67,10 +67,10 @@ firmware_import() {
     fi
     while IFS= read -r member; do
         name=${member#./}
-        [[ $name =~ ^(brcmfmac[[:alnum:]]+-pcie(\.apple,[[:alnum:],_-]+)?|brcmbt[[:alnum:]]+-apple,[[:alnum:],_-]+)\.(bin|txt|clm_blob|txcap_blob|ptb|hcd)(\.(zst|xz))?$ ]] || continue
+        [[ $name =~ ^(brcmfmac[[:alnum:]]+-pcie(\.apple,[[:alnum:],_.-]+)?|brcmbt[[:alnum:]]+-apple,[[:alnum:],_.-]+)\.(bin|txt|clm_blob|txcap_blob|ptb|hcd)(\.(zst|xz))?$ ]] || continue
         if [[ $model == MacBookAir9,1 ]]; then
             case "$name" in
-                brcmfmac4377b3-pcie.apple,formosa*.*|brcmfmac4377b3-pcie.clm_blob*|brcmfmac4377b3-pcie.txcap_blob*|brcmbt4377b3-apple,formosa*.*) ;;
+                brcmfmac4377b3-pcie.apple,formosa.*|brcmfmac4377b3-pcie.apple,formosa-*.*|brcmfmac4377b3-pcie.clm_blob*|brcmfmac4377b3-pcie.txcap_blob*|brcmbt4377b3-apple,formosa.*|brcmbt4377b3-apple,formosa-*.*) ;;
                 *) continue ;;
             esac
         fi

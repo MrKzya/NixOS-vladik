@@ -27,6 +27,8 @@ bluetoothctl show
 
 ### Импорт Sequoia в установленную NixOS
 
+Для BCM4377b на MacBookAir9,1 проверьте также [разбор Wi-Fi, WPA и восстановления после сна](MACBOOK-WIFI.md). Старый импорт мог пропустить имена с точкой в версии OTP. В таком случае используйте исходный архив ещё раз и сохраните старую папку firmware для отката.
+
 1. В Sequoia скачайте скрипт firmware из инструкции t2linux для macOS. Запустите `bash "$HOME/Downloads/firmware.sh"` в Terminal, если сохранили скрипт под этим именем. Выберите **Create a tarball** и перенесите полученный `firmware.tar` с помощью внешнего носителя в `~/Downloads/` на NixOS. Этот режим не записывает файлы на Apple ESP. [Скачать firmware.sh](https://wiki.t2linux.org/tools/firmware.sh) · [Инструкция t2linux](https://wiki.t2linux.org/guides/wifi-bluetooth/#on-macos)
 2. В установленной NixOS выполните блок из корня рабочего checkout. Он использует фильтр установщика для MacBookAir9,1 и останавливается при наличии ранее импортированной копии.
 
