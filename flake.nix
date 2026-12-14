@@ -30,6 +30,10 @@
       url = "github:NixOS/nixos-hardware/875776f0252fcb8618bb948640a0d1f7a5b362be";
       inputs.nixpkgs.follows = "t2-kernel-nixpkgs";
     };
+    kait2en = {
+      url = "github:LukeChannings/KaiT2en-NixOS/e70bafc820d7e8e2281a8f2153b59298a2f53740";
+      flake = false;
+    };
     driftwm = {
       url = "github:malbiruk/driftwm/8ca15cc11c03e0150fc108b8acf5b8f05987a2f1";
       inputs.nixpkgs.follows = "nixpkgs";
@@ -74,7 +78,11 @@
       };
     in
     {
-      nixosConfigurations = hosts;
+      nixosConfigurations = hosts // {
+        macbook-suspend-test = hosts.macbook.extendModules {
+          modules = [ ./hosts/macbook/suspend-test.nix ];
+        };
+      };
 
       packages.${system} = nixpkgs.lib.optionalAttrs (!(builtins.pathExists ./hosts/vm/installer.local.nix)) {
         vm = hosts.vm.config.system.build.vm;

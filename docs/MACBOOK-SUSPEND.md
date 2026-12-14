@@ -1,0 +1,109 @@
+# Suspend на MacBookAir9,1 с BCM4377b
+
+## Подтверждённое поведение
+
+На установленной NixOS с T2 6.18.35 и firmware Sequoia на `wlan0` работают домашний WPA2, точка доступа iPhone и HTTPS. При закрытии крышки блокировка срабатывает. Далее для `deep` и `s2idle` Wi-Fi-функция BCM4377b (`14e4:4488`) не подтверждает переход D3, `brcmf_pcie_pm_enter_D3` возвращает `-EIO`, и ядро отменяет сон. Пара `PM: suspend entry/exit` здесь означает попытку, а не успешный сон. После сбоя Wi-Fi перестаёт подключаться, на этом устройстве его восстанавливает перезагрузка. Bluetooth регистрирует тайм-аут `0xfd98` уже после загрузки и `0x0c01` при попытке сна. Обнаружение контроллера и состояние `Powered: yes` не подтверждают работу HCI. [Код драйвера 6.18.35](https://github.com/gregkh/linux/blob/v6.18.35/drivers/net/wireless/broadcom/brcm80211/brcmfmac/pcie.c)
+
+## Что показало исследование
+
+- **NetworkManager, iwd и BlueZ.** Отключение соединения оставляет PCI-драйвер привязанным и не меняет его callback suspend. Выключение Bluetooth через BlueZ годится для отдельной сравнительной проверки, но не гарантирует остановку зависшего HCI. Перезапуск NetworkManager или iwd может восстановить ассоциацию при живом драйвере, но не сбрасывает зависшее командное кольцо. [Отчёт о командном кольце BCM4377](https://github.com/t2linux/kernel/issues/32)
+- **Обход A2179.** На Omarchy с `t2bce` и ядрами 7.2.4–7.2.6 unload Wi-Fi и Bluetooth перед сном и отложенная загрузка давали рабочие циклы. Немедленная загрузка после пробуждения приводила к падению, а первое решение с временным таймером пропускало восстановление при быстром повторном закрытии крышки. Именованный юнит устранил гонку таймера. Авторы также нашли случай, когда BlueZ показывал включённый, но не отвечающий контроллер, и заменили проверку обращением к HCI через `btmgmt`. Даже в этой версии запись в sysfs при перепривязке могла блокироваться в ядре. [Исходники обхода](https://github.com/austinsomer/omarchy-a2179-t2-bluetooth-suspend-fix/tree/95aa24e) · [Место исправления гонки](https://github.com/austinsomer/omarchy-a2179-t2-bluetooth-suspend-fix/commit/cbef944c21eccbf15727d0df4286c54bfe3a5428) · [Отчёт Omarchy](https://github.com/omacom/omarchy/issues/11264)
+- **Открытый PR Omarchy.** Подготовку радиомодулей вынесли перед `sleep.target`: внутри штатного sleep-hook пользовательские процессы уже заморожены. Добавили обработку отказа подготовки и ожидание PCI D0, поскольку ранний probe уже приводил к падению. На MacBookAir9,1 с 7.2.15 одна из версий обхода прошла тесты от сети, но оставляла радиомодуль недоступным после сна от аккумулятора. В обсуждении отдельно отслеживают преждевременное пробуждение от Wi-Fi PCI wake. [Код PR](https://github.com/omacom/omarchy/pull/11536/files) · [История испытаний](https://github.com/omacom/omarchy/pull/11536) · [Цикл пробуждения от Wi-Fi](https://github.com/omacom/omarchy/issues/19638)
+- **Отличие apple-bce.** На том же MacBookAir9,1 с `apple-bce` 6.17.7 комбинация выгрузки Wi-Fi и `deep` приводила к жёсткой перезагрузке. Более новый `t2bce` с Wi-Fi-only обходом успешно проходил S3. В другом отчёте повторный probe BCM4377 вне PCI D0 жёстко зависал. Чтение `power_state` помогает отбраковать устройство вне D0, но представляет собой снимок состояния и не гарантирует безопасный probe или выгрузку. Тайм-аут systemd ограничивает ожидание процесса, но не отменяет запись, застрявшую в ядре. Параметры `pcie_ports`, D3cold, `pm_async` и принудительный переход на `s2idle` отсюда не переносятся. [Сравнение стеков Omarchy](https://github.com/omacom/omarchy/pull/9830) · [Обсуждение сна](https://github.com/omacom/omarchy/discussions/4695) · [Риск probe вне D0](https://github.com/t2linux/kernel/issues/32)
+- **Systemd.** В systemd 262 `systemd-suspend.service` идёт после `sleep.target`, а `suspend.target` — после завершения службы. Подготовка перед `sleep.target` могла бы закончиться до вызова драйвера, а `ExecStopPost` — запустить очистку и при отказе. Это не меняет D3 callback и не защищает от зависания внутри PCI. `ExecStartPost` существующего юнита подсветки следует за успешным `ExecStart`, поэтому непригоден как место восстановления после неудачного сна. Новых служебных юнитов, reset или перепривязок не требуется для сравнительной проверки. [Порядок systemd-suspend.service](https://github.com/systemd/systemd/blob/v262/units/systemd-suspend.service.in) · [Порядок suspend.target](https://github.com/systemd/systemd/blob/v262/units/suspend.target) · [Семантика ExecStartPost и ExecStopPost](https://www.freedesktop.org/software/systemd/man/latest/systemd.service.html)
+
+## Исправление в ядре
+
+Коммит `6f88e6ebdc1a` позволяет завершить suspend при пропущенном D3 ACK, если Wake-on-WLAN выключен. Для BCM4377 этого недостаточно: живые PCI-регистры после пробуждения могут маскировать потерю firmware. Серия Wi-Fi для T2 переносит команды mailbox на control ring при отсутствии соответствующего флага, исправляет порядок D0, повторно инициализирует устройство после S3 и устраняет ожидание TX-статуса от недоступной firmware. Для Bluetooth рассматривается отдельная серия с повторной инициализацией после S3 и восстановлением ASPM после загрузки firmware. В экспериментальной сборке T2 7.2.15 на MacBookAir9,1 с патчами Wi-Fi и Bluetooth и дополнительным патчем wake тестировщик подтвердил восстановление Wi-Fi в 34 циклах S3, в том числе в девяти от аккумулятора. Два T2 PR остаются открытыми. Тайм-аут HCI при холодной загрузке надо проверять отдельно. Для будущего теста подходит готовое подписанное ядро с проверенным набором этих патчей и соответствующими модулями. Проверять его следует в отдельном поколении или T2 Live с рабочим поколением 6.18.35 для отката. [Коммит D3 ACK](https://github.com/torvalds/linux/commit/6f88e6ebdc1a) · [Серия Wi-Fi T2](https://lists.openwall.net/linux-kernel/2026/11/27/2489) · [Серия Bluetooth BCM4377](https://lore-kernel.gnuweeb.org/linux-bluetooth/20261208114537.148960-2-dev%40deq.rocks/T/) · [T2 PR о перезагрузке firmware Wi-Fi](https://github.com/t2linux/linux-t2-patches/pull/80) · [T2 PR о Bluetooth](https://github.com/t2linux/linux-t2-patches/pull/87) · [T2 Live ISO](https://github.com/t2linux/nixos-t2-iso)
+
+## Сравнительный тест с тем же ядром
+
+На 6.18.35 нет подтверждённого безопасного автоматического обхода. Для изоляции сбоя доступна существующая опция `mySystem.macbook.blacklistBroadcomWifi`. Она исключает автозагрузку модуля Wi-Fi при старте и не трогает драйвер в уже запущенной системе. На время теста Wi-Fi будет недоступен. Если тестовый сон проходит, это подтверждает связь с Wi-Fi-драйвером на этой конфигурации, но не проверяет восстановление Wi-Fi.
+
+1. В рабочем поколении установите соединение и проверьте HTTPS через `wlan0`. Сохраните работу и оставьте Ethernet под рукой. В Bash снимите исходные показатели и запустите ручной suspend.
+
+```bash
+since=$(date -Is)
+nmcli -f DEVICE,TYPE,STATE device
+sudo curl --interface wlan0 --noproxy '*' -fsS --max-time 15 https://cache.nixos.org/nix-cache-info
+cat /sys/power/mem_sleep
+cat /sys/power/suspend_stats/{success,fail,last_failed_dev,last_failed_errno}
+sudo systemctl suspend
+```
+
+2. После возвращения или сообщения об ошибке в той же оболочке снимите счётчики и журнал. Запись об ошибке и рост `fail` важнее возврата команды `systemctl suspend`, которая ставит операцию в очередь. Если Wi-Fi недоступен, снимите журнал до перезагрузки. После жёсткого сбоя попробуйте тот же запрос для `-b -1`, если журнал предыдущей загрузки сохранился.
+
+```bash
+cat /sys/power/suspend_stats/{success,fail,last_failed_dev,last_failed_errno}
+sudo journalctl -b -k --since "$since" |
+  grep -Ei 'PM:|brcmfmac|hci_bcm4377|Bluetooth: hci|apple-bce|AER|DPC'
+sudo journalctl -b -u systemd-suspend.service --since "$since" --no-pager
+nmcli -f DEVICE,TYPE,STATE device
+sudo curl --interface wlan0 --noproxy '*' -fsS --max-time 15 https://cache.nixos.org/nix-cache-info
+```
+
+3. Если нужен контрольный тест, добавьте `mySystem.macbook.blacklistBroadcomWifi = true;` в имеющийся локальный модуль. Сохраните firmware, имя пользователя и настройки ESP. Проверьте план, затем установите поколение на следующую загрузку. В плане ядро должно браться из store или кеша. Если `linux-t2-6.18.35.drv` указан среди дериваций к сборке, остановитесь на сухом прогоне. Команды выполняются из корня рабочей копии.
+
+```bash
+sudo nixos-rebuild dry-build --no-update-lock-file --flake "path:$PWD#macbook"
+sudo nixos-rebuild boot --no-update-lock-file --flake "path:$PWD#macbook"
+```
+
+Перезагрузитесь, убедитесь через `lsmod`, что `brcmfmac` не загружен, и повторите ручной тест со счётчиками. При повторном отказе или зависании переходите к разбору журнала. Для отката загрузите предыдущее поколение из GRUB и уберите строку `blacklistBroadcomWifi` из локального модуля.
+
+## Критерии аппаратной проверки готового исправления
+
+1. Wi-Fi с `iwd` до сна и HTTPS через `wlan0`.
+2. Ручной suspend и пробуждение с увеличением `success` без D3-ошибки.
+3. Автоматическое подключение к сохранённой сети и повторный HTTPS без перезапуска NetworkManager.
+4. Сон по крышке, затем несколько циклов, включая быстрое повторное закрытие.
+5. Bluetooth-сканирование и работа сопряжённого устройства. Сверить тайм-ауты HCI в журнале до и после сна.
+6. Клавиатура, тачпад, Fn, звук и подсветка после пробуждения.
+7. Повторить от аккумулятора и от зарядки. Измерять расход аккумулятора отдельно на подтверждённом длинном цикле сна, записав заряд и длительность до и после.
+
+## Экспериментальное поколение KaiT2en 7.3.8
+
+В ветке `macbook-kernel-experiment` профиль `macbook-suspend-test` использует бинарное ядро KaiT2en и согласованные модули из ревизии `e70bafc820d7e8e2281a8f2153b59298a2f53740`. Он переиспользует локальный модуль MacBook, прошивки Sequoia, разметку и настройки GRUB. Профиль `macbook` по-прежнему использует 6.18.35. В эксперименте сохранены настройки PipeWire и WirePlumber. Профиль DSP, установка firmware и остальные службы KaiT2en не подключены. [Исходники KaiT2en](https://github.com/LukeChannings/KaiT2en-NixOS) · [Манифест патчей Wi-Fi и Bluetooth](https://raw.githubusercontent.com/LukeChannings/KaiT2en-NixOS/e70bafc820d7e8e2281a8f2153b59298a2f53740/patches/runtime/wireless/series)
+
+Запускайте команды из корня рабочей копии на Intel MacBook с NixOS. Убедитесь, что сейчас загружено рабочее 6.18.35. Закрепите его в отдельном системном профиле, чтобы плановая очистка старых поколений не лишила вас пункта отката.
+
+```bash
+uname -r
+sudo install -d /nix/var/nix/profiles/system-profiles
+sudo nix-env --profile /nix/var/nix/profiles/system-profiles/known_good_t2_6_18_35 \
+  --set "$(readlink -f /run/current-system)"
+sudo bash scripts/build-macbook-suspend-test.sh --dry-run
+sudo bash scripts/build-macbook-suspend-test.sh --build
+readlink -f result-macbook-suspend-test/kernel
+```
+
+Скрипт получает образ ядра, его штатные и внешние модули из подписанного кеша с выключенными локальными и удалёнными сборщиками. При отсутствии точного бинарника он завершится до сборки поколения. На этапе сборки поколения уже полученные бинарники защищены от GC. Это позволяет собрать initrd и системные файлы вокруг готовых драйверов. Результат должен ссылаться на `/nix/store/iwhz3dp3zggsp4i62a42rcpp40v1a03b-linux-7.3.8/bzImage`.
+
+Для записи подготовленного поколения добавьте его в отдельный именованный профиль, затем запустите `boot` из уже собранного результата. Используется обычная проверка Linux ESP. Команда `boot` готовит GRUB к следующему запуску без переключения текущей системы. До перезагрузки проверьте наличие обоих профилей в конфигурации GRUB.
+
+```bash
+experimental=$(readlink -f result-macbook-suspend-test)
+sudo nix-env --profile /nix/var/nix/profiles/system-profiles/macbook_suspend_test --set "$experimental"
+sudo "$experimental/bin/switch-to-configuration" boot
+sudo grep -E 'known_good_t2_6_18_35|macbook_suspend_test' /boot/grub/grub.cfg
+```
+
+После ручной перезагрузки проверьте версию и фактически выбранные драйверы.
+
+```bash
+uname -r
+lsmod | grep -E 'apple_t2|t2hid|t2_precision_trackpad|brcmfmac|hci_bcm4377'
+modinfo -n brcmfmac
+modinfo -n hci_bcm4377
+cat /sys/power/mem_sleep
+```
+
+Оба радиодрайвера должны выбираться из `updates/kait2en-wireless`. Проверьте клавиатуру и тачпад уже при загрузке, затем Fn, Command, подсветку, динамики, микрофон, Wi-Fi через iwd и сканирование Bluetooth. После проверки обычной работы выполните аппаратную последовательность выше. Отдельно повторите сон с активным Bluetooth-аудио и сон от батареи с закрытой крышкой. При закрытой крышке Mac должен оставаться в S3 до открытия. Проверьте Bluetooth также после холодного старта из-за известного тайм-аута HCI `0xfd98`.
+
+Для отката выберите в GRUB профиль `known_good_t2_6_18_35` или прежний пункт в **NixOS - All configurations**. Чтобы снова сделать 6.18.35 загрузкой по умолчанию, выполните команды ниже после запуска рабочего поколения.
+
+```bash
+uname -r
+known_good=$(readlink -f /nix/var/nix/profiles/system-profiles/known_good_t2_6_18_35)
+sudo "$known_good/bin/switch-to-configuration" boot
+```

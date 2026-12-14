@@ -41,6 +41,23 @@
         "type": "github"
       }
     },
+    "kait2en": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1796987513,
+        "narHash": "sha256-YkwtcdXTFHNlnQFMcfb1NqfhGvAv1Ya6bnjlyq796D0=",
+        "owner": "LukeChannings",
+        "repo": "KaiT2en-NixOS",
+        "rev": "e70bafc820d7e8e2281a8f2153b59298a2f53740",
+        "type": "github"
+      },
+      "original": {
+        "owner": "LukeChannings",
+        "repo": "KaiT2en-NixOS",
+        "rev": "e70bafc820d7e8e2281a8f2153b59298a2f53740",
+        "type": "github"
+      }
+    },
     "minegrub": {
       "inputs": {
         "nixpkgs": [
@@ -121,6 +138,7 @@
       "inputs": {
         "driftwm": "driftwm",
         "home-manager": "home-manager",
+        "kait2en": "kait2en",
         "minegrub": "minegrub",
         "minegrub-world": "minegrub-world",
         "nixos-hardware": "nixos-hardware",
