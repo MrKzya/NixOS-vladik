@@ -6,7 +6,16 @@ let
   buildPkgs = import (builtins.fetchTree lockedNixpkgs) { system = "x86_64-linux"; };
   kernel = import (source + "/nix/pkgs/kernel") { pkgs = buildPkgs; };
   drivers = buildPkgs.callPackage (source + "/modules") { inherit kernel; };
-  wireless = buildPkgs.callPackage (source + "/nix/pkgs/wireless") { inherit kernel; };
+  # Read the series from the locked source even when --no-build only computes the patch store path.
+  wirelessRecipe = builtins.scopedImport {
+    builtins = builtins // {
+      readFile = path:
+        if lib.hasSuffix "-kait2en-wireless-patches/series" (toString path)
+        then builtins.readFile (source + "/patches/runtime/wireless/series")
+        else builtins.readFile path;
+    };
+  } (source + "/nix/pkgs/wireless/default.nix");
+  wireless = buildPkgs.callPackage wirelessRecipe { inherit kernel; };
   modules = with drivers; [
     apple-t2-bridge
     t2touchbar
