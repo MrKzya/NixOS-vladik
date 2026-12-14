@@ -180,34 +180,55 @@ https_probe https://test.invalid >/dev/null
 grep -F -- '--connect-timeout 25 --max-time 50' "$work/curl-args" >/dev/null
 grep -Fx 'sleep 2' "$work/curl-args" >/dev/null
 mkdir "$work/broadcom"
-printf 'firmware\n' > "$work/broadcom/brcmfmac4377b3-pcie.apple,other-board.bin"
-ln "$work/broadcom/brcmfmac4377b3-pcie.apple,other-board.bin" "$work/broadcom/brcmfmac4377b3-pcie.apple,formosa.bin"
-printf 'test\n' > "$work/broadcom/brcmfmac4377b3-pcie.apple,formosa-RASP-m-6.11-X3.txt"
-printf 'clm\n' > "$work/broadcom/brcmfmac4377b3-pcie.apple,formosa-RASP-m-6.11.clm_blob"
-printf 'other\n' > "$work/broadcom/brcmfmac4377b3-pcie.apple,formosa2-X3.txt"
-printf 'test\n' > "$work/broadcom/brcmfmac4377b3-pcie.apple,wrong-board.txt"
-printf 'test\n' > "$work/broadcom/brcmbt4377b3-apple,formosa.bin"
+wifi=brcmfmac4377b3-pcie
+calibration="$wifi.apple,fiji-SPPR-u-3.1-X3.txt"
+link_target="$wifi.apple,other-board.bin"
+expected=(
+    "$wifi.apple,fiji-SPPR-u-3.1-X3.bin"
+    "$wifi.apple,fiji-SPPR-u-3.1.bin"
+    "$wifi.apple,fiji-SPPR-u.bin"
+    "$wifi.apple,fiji-SPPR.bin"
+    "$wifi.apple,fiji-X3.bin"
+    "$wifi.apple,fiji.bin"
+    "$calibration"
+    "$wifi.apple,fiji.clm_blob"
+    "$wifi.apple,fiji.txcap_blob"
+    "$wifi.apple,fiji-SPPR-u-3.1.clm_blob"
+    "$wifi.apple,fiji-SPPR-u-3.1-X3.txcap_blob"
+    "$wifi.clm_blob"
+    "$wifi.txcap_blob"
+    "brcmbt4377b3-apple,formosa-u.bin"
+    "brcmbt4377b3-apple,formosa.bin"
+    "brcmbt4377b3-apple,formosa.ptb"
+)
+excluded=(
+    "$link_target"
+    "$wifi.apple,formosa.bin"
+    "$wifi.apple,formosa-RASP-m-6.11-X3.txt"
+    "$wifi.apple,fiji2-X3.txt"
+    "brcmbt4377b3-apple,fiji.bin"
+)
+for name in "${expected[@]}" "${excluded[@]}"; do
+    printf '%s\n' "$name" > "$work/broadcom/$name"
+done
+rm -- "$work/broadcom/$wifi.apple,fiji.bin"
+ln "$work/broadcom/$link_target" "$work/broadcom/$wifi.apple,fiji.bin"
 # Match the archive order used by t2linux for a deduplicated payload.
-(cd "$work/broadcom" && tar -cf "$work/firmware.tar" \
-    ./brcmfmac4377b3-pcie.apple,other-board.bin ./brcmfmac4377b3-pcie.apple,formosa.bin \
-    ./brcmfmac4377b3-pcie.apple,formosa-RASP-m-6.11-X3.txt ./brcmfmac4377b3-pcie.apple,wrong-board.txt \
-    ./brcmfmac4377b3-pcie.apple,formosa-RASP-m-6.11.clm_blob ./brcmfmac4377b3-pcie.apple,formosa2-X3.txt \
-    ./brcmbt4377b3-apple,formosa.bin)
+(cd "$work/broadcom" && tar -cf "$work/firmware.tar" "$link_target"     "${expected[@]}" "${excluded[@]:1}")
 firmware_import "$work/firmware.tar" "$work/imported"
-cmp "$work/broadcom/brcmfmac4377b3-pcie.apple,other-board.bin" "$work/imported/brcmfmac4377b3-pcie.apple,formosa.bin"
-[[ ! -e $work/imported/brcmfmac4377b3-pcie.apple,other-board.bin ]]
-[[ -s $work/imported/brcmbt4377b3-apple,formosa.bin ]]
-[[ -s $work/imported/brcmfmac4377b3-pcie.apple,formosa-RASP-m-6.11-X3.txt ]]
-[[ -s $work/imported/brcmfmac4377b3-pcie.apple,formosa-RASP-m-6.11.clm_blob ]]
-[[ ! -e $work/imported/brcmfmac4377b3-pcie.apple,formosa2-X3.txt ]]
-[[ ! -e $work/imported/brcmfmac4377b3-pcie.apple,wrong-board.txt ]]
-rm -- "$work/broadcom/brcmfmac4377b3-pcie.apple,formosa-RASP-m-6.11-X3.txt"
+for name in "${expected[@]}"; do
+    cmp "$work/broadcom/$name" "$work/imported/$name"
+done
+for name in "${excluded[@]}"; do
+    [[ ! -e $work/imported/$name ]]
+done
+rm -- "$work/broadcom/$calibration"
 (cd "$work/broadcom" && tar -cf "$work/missing.tar" .)
 reject firmware_import "$work/missing.tar" "$work/incomplete"
-ln -s /etc/passwd "$work/broadcom/brcmfmac4377b3-pcie.apple,formosa-RASP-m-6.11-X3.txt"
+ln -s /etc/passwd "$work/broadcom/$calibration"
 (cd "$work/broadcom" && tar -cf "$work/symlink.tar" .)
 reject firmware_import "$work/symlink.tar" "$work/symlink"
-[[ ! -e $work/symlink/brcmfmac4377b3-pcie.apple,formosa-RASP-m-6.11-X3.txt ]]
+[[ ! -e $work/symlink/$calibration ]]
 
 printf 'Interactive selection persists through menus and dry-run\n'
 settings='{"hostname":"nixos-test","user":"emptyfixture","timezone":"UTC","locale":"en_US.UTF-8",
