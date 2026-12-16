@@ -48,6 +48,15 @@ vendor='Apple Inc.' model='MacBookAir9,1' profile=vmware
 reject hardware_check
 
 printf 'Storage validation, Apple ESP, wrong mount, default Btrfs\n'
+mkdir -p "$work/root/lost+found" "$work/root/boot"
+fresh_root "$work/root"
+touch "$work/root/lost+found/recovered"
+reject fresh_root "$work/root"
+mkdir "$work/links"
+ln -s "$work/root" "$work/links/lost+found"
+reject fresh_root "$work/links"
+touch "$work/root/boot/foreign-loader"
+reject empty_directory "$work/root/boot"
 fixture=$(cat "$tests/disks.json")
 lsblk() {
     if [[ $1 == -dnro ]]; then
@@ -179,6 +188,13 @@ https_probe https://test.invalid >/dev/null
 [[ $(grep -c -- '^-6 ' "$work/curl-args") == 2 && $(grep -c -- '^-4 ' "$work/curl-args") == 2 ]]
 grep -F -- '--connect-timeout 25 --max-time 50' "$work/curl-args" >/dev/null
 grep -Fx 'sleep 2' "$work/curl-args" >/dev/null
+(
+    https_probe() { printf '%s\n' "$1" >> "$work/endpoints"; }
+    cache_url=https://test.invalid
+    network_preflight >/dev/null
+    reject grep -i kait2en "$work/endpoints"
+    grep -F 't2fanrd' -i "$work/endpoints" >/dev/null
+)
 mkdir "$work/broadcom"
 wifi=brcmfmac4377b3-pcie
 calibration="$wifi.apple,fiji-SPPR-u-3.1-X3.txt"

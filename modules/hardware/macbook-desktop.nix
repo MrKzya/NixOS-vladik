@@ -2,7 +2,7 @@
 
 {
   options.mySystem.macbook.adjacentSwipe.enable = lib.mkEnableOption
-    "short three-finger swipes between adjacent Niri columns (experimental)";
+    "distance-aware three-finger swipes between Niri columns (experimental)";
 
   config = {
     programs.niri.package = lib.mkIf (config.programs.niri.enable && config.mySystem.macbook.adjacentSwipe.enable)

@@ -188,11 +188,12 @@ free_at_least() {
 fresh_root() {
     local found
     found=$(find "$1" -mindepth 1 -maxdepth 1 ! -name lost+found ! -name boot -print -quit) || return 1
-    [[ -z $found && ! -L $1/boot ]] &&
-        { [[ ! -e $1/boot ]] || [[ -d $1/boot ]]; }
+    [[ -z $found && ! -L $1/boot && ! -L $1/lost+found ]] &&
+        { [[ ! -e $1/boot ]] || [[ -d $1/boot ]]; } &&
+        { [[ ! -e $1/lost+found ]] || { [[ -d $1/lost+found ]] && empty_directory "$1/lost+found"; }; }
 }
 
-fresh_esp() {
+empty_directory() {
     local found
     found=$(find "$1" -mindepth 1 -maxdepth 1 -print -quit) || return 1
     [[ -z $found ]]
@@ -229,7 +230,7 @@ storage_probe() {
     fi
     if ! findmnt -rn -M /mnt/boot >/dev/null; then
         esp_probe=$work/esp-probe
-        if [[ -d $root_probe/boot ]] && ! fresh_esp "$root_probe/boot"; then
+        if [[ -d $root_probe/boot ]] && ! empty_directory "$root_probe/boot"; then
             fail 'The root partition already contains a non-empty boot directory.'
             return 1
         fi
@@ -239,7 +240,7 @@ storage_probe() {
             { fail 'The read-only EFI mount does not match the selection.'; return 1; }
     fi
     [[ ! -e $esp_probe/EFI/APPLE ]] &&
-        { "$existing" || fresh_esp "$esp_probe"; } ||
+        { "$existing" || empty_directory "$esp_probe"; } ||
         { fail 'EFI is not empty. A new installation requires an empty Linux EFI partition.'; return 1; }
     if ! "$existing"; then
         free_at_least "$root_probe" "$root_min" && free_at_least "$esp_probe" "$esp_min" ||
@@ -251,7 +252,7 @@ storage_open() {
     local root_options=defaults
     storage_check && storage_same_selection && storage_mount_layout || return 1
     if ! findmnt -rn -M /mnt >/dev/null; then
-        if [[ -e /mnt ]] && ! fresh_esp /mnt; then
+        if [[ -e /mnt ]] && ! empty_directory /mnt; then
             fail 'The unmounted /mnt directory already contains files.'
             return 1
         fi
@@ -264,13 +265,15 @@ storage_open() {
         fresh_root /mnt || return 1
     fi
     if ! findmnt -rn -M /mnt/boot >/dev/null; then
+        [[ ! -e /mnt/boot ]] || empty_directory /mnt/boot ||
+            { fail 'Refusing to hide existing files under the EFI mount.'; return 1; }
         mkdir -p /mnt/boot && mount -t vfat -o umask=0077 -- "$esp_dev" /mnt/boot || return 1
         owned_mounts+=(/mnt/boot)
     fi
     storage_verify || return 1
     if [[ ! -e /mnt/.nixos-vladik-install ]]; then
         # The mount may have changed since the read-only probe.
-        fresh_root /mnt && fresh_esp /mnt/boot || return 1
+        fresh_root /mnt && empty_directory /mnt/boot || return 1
         (set -o noclobber; printf '%s\n' "$mount_key" > /mnt/.nixos-vladik-install) || return 1
     fi
     [[ ! -L /mnt/.nixos-vladik-install && $(</mnt/.nixos-vladik-install) == "$mount_key" ]]

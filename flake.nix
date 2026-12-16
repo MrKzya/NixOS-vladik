@@ -79,6 +79,17 @@
     in
     {
       nixosConfigurations = hosts // {
+        live = nixpkgs.lib.nixosSystem {
+          specialArgs = { inherit inputs; hostDir = ./hosts/live; };
+          modules = [
+            home-manager.nixosModules.home-manager
+            ./modules/system/base.nix
+            ./modules/system/workstation.nix
+            ./modules/desktop/shared.nix
+            ./modules/desktop/niri.nix
+            ./hosts/live/configuration.nix
+          ];
+        };
         macbook-suspend-test = hosts.macbook.extendModules {
           modules = [ ./hosts/macbook/suspend-test.nix ];
         };
@@ -90,6 +101,7 @@
       checks.${system} = import ./scripts/checks.nix {
         pkgs = nixpkgs.legacyPackages.${system};
         inherit hosts;
+        systems = inputs.self.nixosConfigurations;
       };
 
       formatter.${system} = nixpkgs.legacyPackages.${system}.nixfmt;

@@ -1,10 +1,30 @@
-{ pkgs, hosts }:
+{ pkgs, hosts, systems }:
 
 let
   inherit (pkgs) lib;
   home = cfg: cfg.home-manager.users.${cfg.mySystem.user};
   packageNames = cfg: map lib.getName (cfg.environment.systemPackages ++ (home cfg).home.packages);
   keybinds = cfg: (home cfg).xdg.configFile."niri/cfg/keybinds.kdl".text;
+
+  windowBindings = cfg:
+    let
+      lines = map lib.trim (lib.splitString "\n" (keybinds cfg));
+      bound = key: action: lib.any (line:
+        lib.hasPrefix "${key} " line && lib.hasInfix "hotkey-overlay-title=" line
+        && lib.hasSuffix "{ ${action}; }" line) lines;
+    in
+    lib.all lib.id (lib.mapAttrsToList bound {
+      "Mod+Alt+Left" = "consume-or-expel-window-left";
+      "Mod+Alt+Right" = "consume-or-expel-window-right";
+      "Mod+Alt+Comma" = "consume-window-into-column";
+      "Mod+Alt+Period" = "expel-window-from-column";
+      "Mod+Alt+Up" = "focus-window-up-or-bottom";
+      "Mod+Alt+Down" = "focus-window-down-or-top";
+      "Mod+Ctrl+R" = "switch-preset-column-width";
+      "Mod+Ctrl+Shift+R" = "switch-preset-window-height";
+      "Mod+0" = ''set-column-width "50%"'';
+      "Mod+Shift+0" = "reset-window-height";
+    });
 
   checkDesktop = cfg:
     let
@@ -57,6 +77,10 @@ let
 
   macbook = hosts.macbook.config;
   thinkpad = hosts.thinkpad.config;
+  live = systems.live.config;
+  experiment = systems.macbook-suspend-test.config;
+  wakeRule = builtins.filter (lib.hasInfix "0x4488")
+    (lib.splitString "\n" experiment.services.udev.extraRules);
   macCase = overrides: (hosts.macbook.extendModules {
     modules = [ { mySystem.desktop = lib.mkForce ({
       niri.enable = false;
@@ -133,6 +157,74 @@ let
     '';
 in
 {
+  live = test "live-invariants" (
+    live.isoImage.makeEfiBootable && live.isoImage.makeBiosBootable && live.isoImage.makeUsbBootable
+    && live.boot.initrd.systemd.services.copytoram.unitConfig.ConditionKernelCommandLine == "copytoram"
+    && builtins.elem "copytoram" live.specialisation.copy-to-ram.configuration.boot.kernelParams
+    && !builtins.elem "copytoram" live.boot.kernelParams
+    && live.fileSystems."/".fsType == "tmpfs" && live.swapDevices == [ ]
+    && !live.services.udisks2.enable && !live.services.openssh.enable
+    && !live.services.displayManager.ly.enable && live.services.greetd.enable
+    && live.services.greetd.settings.initial_session.user == "live"
+    && live.services.greetd.settings.initial_session.command == "${live.programs.niri.package}/bin/niri-session"
+    && live.users.users.live.shell == live.programs.fish.package
+    && live.users.users.live.initialPassword == null && live.users.users.live.initialHashedPassword == null
+    && live.users.users.live.openssh.authorizedKeys.keys == [ ]
+    && live.users.users.root.hashedPassword == "!" && !live.isoImage.includeSystemBuildDependencies
+    && live.programs.niri.package.outPath != pkgs.niri.outPath
+    && live.programs.niri.package.version == pkgs.niri.version
+    && live.systemd.user.services.dms.wantedBy == [ "niri.service" ]
+    && live.systemd.user.services.vicinae.wantedBy == [ "niri.service" ]
+    && lib.hasInfix ''spawn "thunar"'' (keybinds live)
+    && lib.hasInfix ''spawn "firefox"'' (keybinds live)
+    && !live.mySystem.desktop.driftwm.enable && !live.mySystem.desktop.plasma.enable
+    && lib.all (pkg: !(builtins.elem pkg (packageNames live))) [ "karing" "netbird" "steam" "vscode" ]
+  );
+
+  macbook-kernels = test "macbook-kernel-isolation" (
+    macbook.boot.kernelPackages.kernel.version == "6.18.35"
+    && experiment.boot.kernelPackages.kernel.modDirVersion == "7.3.8"
+    && macbook.boot.kernelPackages.kernel.outPath == "/nix/store/h38jyjhvrhmn0jyf6rf3rg6cxx7h79bd-linux-t2-6.18.35"
+    # Cache availability depends on the exact outputs, including the wireless patch input.
+    && map (pkg: pkg.outPath) experiment.system.build.kait2enBinaries == [
+      "/nix/store/iwhz3dp3zggsp4i62a42rcpp40v1a03b-linux-7.3.8"
+      "/nix/store/ppdssd1izpm93z0sggc9cva6w063hdkb-linux-7.3.8-modules"
+      "/nix/store/bnfn316i98x2nhl875bcsps06v91mk81-apple-t2-bridge-0.1"
+      "/nix/store/f6h9h2bg7ygzwka055li2z2jy64qsxlq-t2touchbar-0.1"
+      "/nix/store/fmvmvv04a3qa61i6s624f4csbhj1cql3-t2smc-0.1"
+      "/nix/store/5sc3x454y510zh22l13893xinpfidk4r-t2sbs-0.1"
+      "/nix/store/xghz3231hwvn8xhadq7zrjlkp86pabas-t2_trackpad_actuator-0.01"
+      "/nix/store/f2bycyw2v63d2qphm32m0fgzfmhibwf9-t2_precision_trackpad-0.01"
+      "/nix/store/ycb9db9rrz6p542ssa734xxa7s9pxv2j-kait2en-wireless-7.3.8"
+    ]
+    && lib.all (name: builtins.elem name experiment.boot.initrd.kernelModules)
+      [ "apple-t2-bridge" "apple-t2-vhci-hcd" "t2hid" "t2smc" "t2sbs" ]
+    && !builtins.elem "apple-bce" experiment.boot.initrd.kernelModules
+    && builtins.length wakeRule == 1
+    && lib.all (token: lib.hasInfix token (builtins.head wakeRule))
+      [ ''ACTION=="add|change"'' ''SUBSYSTEM=="ieee80211"'' ''DRIVERS=="brcmfmac"''
+        ''ATTRS{vendor}=="0x14e4"'' ''ATTRS{device}=="0x4488"'' ''ATTR{device/power/wakeup}="disabled"'' ]
+    && lib.all (host: !lib.hasInfix "0x4488" host.config.services.udev.extraRules)
+      (builtins.attrValues (removeAttrs systems [ "macbook-suspend-test" ]))
+  );
+
+  wake-rule = pkgs.runCommand "verify-wifi-rule" { nativeBuildInputs = [ pkgs.systemd ]; } ''
+    cp ${pkgs.writeText "wifi.rules" (lib.concatLines wakeRule)} 99-wifi.rules
+    udevadm verify 99-wifi.rules
+    touch "$out"
+  '';
+
+  niri-swipe = pkgs.runCommand "niri-swipe-tests" {
+    nativeBuildInputs = [ pkgs.patch pkgs.rustc ];
+  } ''
+    cp -R ${pkgs.niri.src}/src .
+    chmod -R u+w src
+    patch --batch --fuzz=0 -p1 < ${../modules/hardware/patches/niri-adjacent-swipe.patch}
+    rustc --edition 2021 --test src/layout/scrolling/swipe.rs -o swipe-test
+    ./swipe-test
+    touch "$out"
+  '';
+
   components = test "component-invariants" (lib.all (name:
     let cfg = hosts.${name}.config;
     in checkDesktop cfg
@@ -247,6 +339,8 @@ in
     && lib.hasInfix "Mod+Space repeat=false" (keybinds macbook)
     && lib.hasInfix "Mod+O                               repeat=false { toggle-overview; }" (keybinds macbook)
     && lib.hasInfix "Mod+Tab { next-window; }" (keybinds macbook)
+    && lib.all (host: !host.config.programs.niri.enable || windowBindings host.config)
+      (builtins.attrValues systems)
     && lib.hasInfix "Mod+Alt+TAB" (keybinds macbook)
     && lib.hasInfix "F24 repeat=false" (keybinds macbook)
     && lib.hasInfix "F24 repeat=false" (keybinds macWithFn)
@@ -258,11 +352,14 @@ in
     && !lib.hasInfix "Mod+Space repeat=false" (keybinds cases.niri)
   );
 
-  laptop-power-fixtures = pkgs.runCommand "laptop-power-fixtures" { nativeBuildInputs = [ pkgs.bash pkgs.jq ]; } ''
+  laptop-power-fixtures = pkgs.runCommand "laptop-power-fixtures" { nativeBuildInputs = [ pkgs.bash pkgs.jq pkgs.python3 ]; } ''
     bash ${../.}/scripts/test-laptop-power.sh
+    python3 ${../.}/scripts/test-power-audit.py
     touch "$out"
   '';
 
+  niri-live = validateNiri "live" live;
+  niri-macbook-suspend-test = validateNiri "macbook-suspend-test" experiment;
   niri-macbook-fn = validateNiri "macbook-fn" macWithFn;
   tg-ws-proxy = pkgs.callPackage ../pkgs/tg-ws-proxy.nix { };
 
@@ -290,7 +387,8 @@ in
 
   installer = pkgs.runCommand "installer-fixtures" { nativeBuildInputs = [ pkgs.bash pkgs.jq pkgs.shellcheck pkgs.python3 pkgs.git ]; } ''
     cd ${../.}
-    shellcheck -x install.sh installer/tests/{run,efi}.sh scripts/{verify-linux-esp,macbook-backlight,macbook-backlight-after-suspend,dms-defaults,test-laptop-power}.sh
+    for script in install.sh installer/*.sh installer/tests/*.sh scripts/*.sh; do bash -n "$script"; done
+    shellcheck -x install.sh installer/tests/{run,efi,qemu,qemu-guest}.sh scripts/{build-macbook-suspend-test,verify-linux-esp,macbook-backlight,macbook-backlight-after-suspend,dms-defaults,test-laptop-power}.sh
     bash installer/tests/run.sh
     bash installer/tests/efi.sh
     python installer/tests/test_progress.py

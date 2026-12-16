@@ -47,6 +47,13 @@ binds {
     Mod+CTRL+Down                       { move-window-down; }
     Mod+CTRL+J                          { move-workspace-down; }
 
+    Mod+Alt+Up                          hotkey-overlay-title="Focus previous window or tab" { focus-window-up-or-bottom; }
+    Mod+Alt+Down                        hotkey-overlay-title="Focus next window or tab" { focus-window-down-or-top; }
+    Mod+Alt+Left                        repeat=false hotkey-overlay-title="Join or split to the left" { consume-or-expel-window-left; }
+    Mod+Alt+Right                       repeat=false hotkey-overlay-title="Join or split to the right" { consume-or-expel-window-right; }
+    Mod+Alt+Comma                       repeat=false hotkey-overlay-title="Pull a window into this column" { consume-window-into-column; }
+    Mod+Alt+Period                      repeat=false hotkey-overlay-title="Split out the focused window" { expel-window-from-column; }
+
     Mod+Home                            { focus-column-first; }
     Mod+End                             { focus-column-last; }
     Mod+CTRL+Home                       { move-column-to-first; }
@@ -109,10 +116,15 @@ binds {
     Mod+Shift+Minus                     { set-window-height "-10%"; }
     Mod+Shift+Equal                     { set-window-height "+10%"; }
 
+    Mod+Ctrl+R                          repeat=false hotkey-overlay-title="Cycle column width" { switch-preset-column-width; }
+    Mod+Ctrl+Shift+R                    repeat=false hotkey-overlay-title="Cycle window height" { switch-preset-window-height; }
+    Mod+0                               hotkey-overlay-title="Half-width column" { set-column-width "50%"; }
+    Mod+Shift+0                         hotkey-overlay-title="Automatic window height" { reset-window-height; }
+
     // Modes
     Mod+T                               { toggle-window-floating; }
     Mod+F                               { fullscreen-window; }
-    Mod+W                               { toggle-column-tabbed-display; }
+    Mod+W                               hotkey-overlay-title="Toggle stack or tabs" { toggle-column-tabbed-display; }
 
     // Screenshots
     CTRL+Shift+1                        { screenshot; }

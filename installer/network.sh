@@ -174,6 +174,7 @@ network_preflight() {
     # Check the exact locked archive URLs with HEAD, without fetching the closures.
     endpoints=$(jq -er --arg profile "$profile" '
       .nodes | to_entries[] |
+      select(.key != "kait2en") |
       select($profile == "macbook" or (.key | test("^(t2-kernel-|t2fanrd)") | not)) |
       .value.locked | select(.type == "github" and .rev != null) |
       "https://codeload.github.com/\(.owner)/\(.repo)/tar.gz/\(.rev)"
