@@ -65,6 +65,37 @@ sudo nixos-rebuild boot --no-update-lock-file --flake "path:$PWD#macbook"
 
 В ветке `macbook-kernel-experiment` профиль `macbook-suspend-test` использует бинарное ядро KaiT2en и согласованные модули из ревизии `e70bafc820d7e8e2281a8f2153b59298a2f53740`. Он переиспользует локальный модуль MacBook, прошивки Sequoia, разметку и настройки GRUB. Профиль `macbook` по-прежнему использует 6.18.35. В эксперименте сохранены настройки PipeWire и WirePlumber. Профиль DSP, установка firmware и остальные службы KaiT2en не подключены. [Исходники KaiT2en](https://github.com/LukeChannings/KaiT2en-NixOS) · [Манифест патчей Wi-Fi и Bluetooth](https://raw.githubusercontent.com/LukeChannings/KaiT2en-NixOS/e70bafc820d7e8e2281a8f2153b59298a2f53740/patches/runtime/wireless/series)
 
+### Результаты на MacBookAir9,1
+
+На физическом MacBook ядро 7.3.8 загрузилось с `brcmfmac` и `hci_bcm4377` из `updates/kait2en-wireless`. Wi-Fi восстанавливался после S3, датчик крышки работал, ошибок D3 в испытании не было. При закрытой крышке Mac сначала просыпался сам. После ручной записи `disabled` в PCI `power/wakeup` функции Wi-Fi сон по крышке заработал. По итогам теста ядро показало `success=4` и `fail=0`.
+
+Экспериментальный профиль применяет эту настройку через udev к PCI-функции `14e4:4488`. `brcmfmac` может снова включить PCI wake при загрузке firmware, а затем регистрирует новый Wi-Fi PHY. Правило срабатывает на регистрацию PHY, в том числе при повторной инициализации после S3. При возобновлении без повторной инициализации драйвер не выполняет этот путь включения PCI wake. Правило охватывает только Wi-Fi-функцию BCM4377b и оставляет источники пробуждения от крышки, клавиатуры и Bluetooth доступными. [Порядок инициализации в brcmfmac](https://github.com/gregkh/linux/blob/v7.3.8/drivers/net/wireless/broadcom/brcm80211/brcmfmac/pcie.c) · [Отчёт о повторном включении PCI wake](https://github.com/omacom/omarchy/issues/19638)
+
+После загрузки обновлённого экспериментального поколения проверьте состояние в Bash. Повторите команды после ручного S3 и сна по крышке, затем ещё раз после следующего цикла. Если при восстановлении firmware появится новый PHY, у его родительской PCI-функции снова должно быть `disabled`. Для проверки повторной инициализации используйте штатный цикл S3.
+
+```bash
+for phy in /sys/class/ieee80211/phy*; do
+  pci="$phy/device"
+  [[ $(cat "$pci/vendor" 2>/dev/null) == 0x14e4 &&
+     $(cat "$pci/device" 2>/dev/null) == 0x4488 ]] || continue
+  printf '%s %s\n' "${phy##*/}" "$(cat "$pci/power/wakeup")"
+done
+cat /sys/power/suspend_stats/{success,fail}
+```
+
+### Смещение интерфейса Ly
+
+Ly рисует интерфейс в виртуальной консоли. Вычисление обоих профилей показывает один пакет Ly 1.5.0, один `config.ini`, тот же шрифт и `/dev/tty2`. При переходе между 6.18.35 и 7.3.8 возможна другая геометрия консоли после переключения EFI framebuffer на i915. Для проверки сравните размер TTY, имя и размер framebuffer и порядок событий в журнале обоих поколений. Если размер совпадает, сравните, появляется ли сдвиг сразу или после переключения TTY. [Описание Ly](https://github.com/fairyglade/ly) · [Документация Linux по fbcon](https://docs.kernel.org/fb/fbcon.html)
+
+```bash
+tty_path=$(systemctl show display-manager.service -p TTYPath --value)
+if [[ -n $tty_path ]]; then sudo stty -F "$tty_path" size; fi
+cat /sys/class/graphics/fb0/{name,virtual_size}
+journalctl -b -k | grep -Ei 'simpledrm|i915|fbcon|Console: switching'
+```
+
+### Сборка и загрузка
+
 Запускайте команды из корня рабочей копии на Intel MacBook с NixOS. Убедитесь, что сейчас загружено рабочее 6.18.35. Закрепите его в отдельном системном профиле, чтобы плановая очистка старых поколений не лишила вас пункта отката.
 
 ```bash

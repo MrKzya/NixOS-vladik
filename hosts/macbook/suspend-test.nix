@@ -39,6 +39,11 @@ in
     extra-trusted-public-keys = [ cacheKey ];
   };
 
+  # brcmfmac re-arms PCI wake before registering the PHY on each firmware reload.
+  services.udev.extraRules = ''
+    ACTION=="add|change", SUBSYSTEM=="ieee80211", SUBSYSTEMS=="pci", DRIVERS=="brcmfmac", ATTRS{vendor}=="0x14e4", ATTRS{device}=="0x4488", TEST=="device/power/wakeup", ATTR{device/power/wakeup}="disabled"
+  '';
+
   boot = {
     kernelPackages = lib.mkForce (pkgs.linuxPackagesFor kernel);
     extraModulePackages = modules;
