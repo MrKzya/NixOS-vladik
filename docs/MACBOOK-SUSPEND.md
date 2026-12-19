@@ -69,7 +69,28 @@ sudo nixos-rebuild boot --no-update-lock-file --flake "path:$PWD#macbook"
 
 На физическом MacBook ядро 7.3.8 загрузилось с `brcmfmac` и `hci_bcm4377` из `updates/kait2en-wireless`. Wi-Fi восстанавливался после S3, датчик крышки работал, ошибок D3 в испытании не было. При закрытой крышке Mac сначала просыпался сам. После ручной записи `disabled` в PCI `power/wakeup` функции Wi-Fi сон по крышке заработал. По итогам теста ядро показало `success=4` и `fail=0`.
 
-Экспериментальный профиль применяет эту настройку через udev к PCI-функции `14e4:4488`. `brcmfmac` может снова включить PCI wake при загрузке firmware, а затем регистрирует новый Wi-Fi PHY. Правило срабатывает на регистрацию PHY, в том числе при повторной инициализации после S3. При возобновлении без повторной инициализации драйвер не выполняет этот путь включения PCI wake. Правило охватывает только Wi-Fi-функцию BCM4377b и оставляет источники пробуждения от крышки, клавиатуры и Bluetooth доступными. [Порядок инициализации в brcmfmac](https://github.com/gregkh/linux/blob/v7.3.8/drivers/net/wireless/broadcom/brcm80211/brcmfmac/pcie.c) · [Отчёт о повторном включении PCI wake](https://github.com/omacom/omarchy/issues/19638)
+В следующем замере владелец снова увидел `0000:73:00.0 enabled` и самопробуждение. В [brcmf_pcie_attach](https://github.com/gregkh/linux/blob/v7.3.8/drivers/net/wireless/broadcom/brcm80211/brcmfmac/pcie.c#L715-L726) есть `device_wakeup_enable` до brcmf_attach, вызов виден и в контексте патча Kai 0017. udev реагирует на add/change PHY. Более позднюю запись без события PHY он не заметит. По одиночному снимку нельзя определить последнего писателя или источник IRQ. [Linux различает разрешение и фактическое событие](https://docs.kernel.org/driver-api/pm/devices.html).
+
+Только в `macbook-suspend-test` существующий systemd-suspend запускает [проверку](../scripts/macbook-wake.sh) перед сном и после успешного возврата. Она читает результат записи, сохраняет в журнале состояние до и после и оставляет доступным сон при ошибке. Проверяются точные пары PCI ID и драйвера Wi-Fi и BT, отдельная HID-функция t2_precision_trackpad и одноинтерфейсные USB-мыши протокола Boot. При отсутствии собственного wake-файла запрет на родителя не переносится. У составной клавиатуры и тачпада могут быть общие USB, VHCI и T2. Они, xHCI, PCI-мосты, составные приёмники, крышка и кнопка питания остаются доступны. В вычисленных NixOS-таймерах Kai не найдено WakeSystem=true. Чужие будильники RTC и таймеры приложений не сбрасываются. DPMS и блокировка не вызывают этот обработчик.
+
+### Проверка причин пробуждения
+
+До и после сна запишите вывод. Встроенную клавиатуру сопоставьте с обработчиками event по имени и ссылке. В списке путей проверьте общих предков. Если у устройства нет собственного wake-файла, разделить источники на этом уровне нельзя.
+
+```bash
+readlink -e /dev/input/macbook-internal-keyboard
+for e in /sys/class/input/event*; do
+  echo "${e##*/} $(cat "$e/device/name") $(readlink -f "$e/device")"
+done
+cat /proc/acpi/button/lid/*/state /sys/power/mem_sleep
+grep . /sys/class/rtc/rtc*/wakealarm /sys/power/pm_wakeup_irq
+systemctl list-timers --all
+sudo journalctl -b -u systemd-suspend --no-pager
+sudo journalctl -kb --grep='PM:|S3|wakeup|brcmfmac|hci_bcm4377|AER|D3'
+sudo cat /sys/kernel/debug/wakeup_sources
+```
+
+Сверьте прирост wakeup_count, IRQ с /proc/interrupts и метки времени. Файлы могут отсутствовать. Строка `T2 wake pre … enabled -> disabled` подтверждает позднюю коррекцию. `post … enabled -> disabled` показывает изменение к моменту возврата, которое могло произойти уже при resume. Отсутствие строки для Wi-Fi требует проверки драйвера и наличия файла. При повторном самопробуждении с pre=disabled сохраните журнал до следующего сна. Проверяйте таймер через `systemctl show ИМЯ.timer -p WakeSystem`, не переключайте вслепую /proc/acpi/wakeup.
 
 После загрузки обновлённого экспериментального поколения проверьте состояние в Bash. Повторите команды после ручного S3 и сна по крышке, затем ещё раз после следующего цикла. Если при восстановлении firmware появится новый PHY, у его родительской PCI-функции снова должно быть `disabled`. Для проверки повторной инициализации используйте штатный цикл S3.
 
@@ -96,28 +117,48 @@ journalctl -b -k | grep -Ei 'simpledrm|i915|fbcon|Console: switching'
 
 ### Сборка и загрузка
 
-Запускайте команды из корня рабочей копии на Intel MacBook с NixOS. Убедитесь, что сейчас загружено рабочее 6.18.35. Закрепите его в отдельном системном профиле, чтобы плановая очистка старых поколений не лишила вас пункта отката.
+В Bash из корня проекта на установленном Mac с локальными параметрами и прошивкой. Перенесите все изменения, включая новые файлы. Сначала [проверьте резерв 6.18.35](MACBOOK-AUDIT.md#безопасная-подготовка-и-возврат). Не записывайте туда текущее поколение Kai. Тест использует отдельное имя, прежний macbook_suspend_test остаётся на месте. Сверьте, что патч Niri активен, а в плане нет сборки ядра или драйверов.
 
 ```bash
-uname -r
-sudo install -d /nix/var/nix/profiles/system-profiles
-sudo nix-env --profile /nix/var/nix/profiles/system-profiles/known_good_t2_6_18_35 \
-  --set "$(readlink -f /run/current-system)"
-sudo bash scripts/build-macbook-suspend-test.sh --dry-run
-sudo bash scripts/build-macbook-suspend-test.sh --build
-readlink -f result-macbook-suspend-test/kernel
+(
+  set -eu
+  cfg="path:$PWD#nixosConfigurations.macbook-suspend-test.config"
+  test "$(nix eval --no-update-lock-file --json "$cfg.mySystem.macbook.adjacentSwipe.enable")" = true
+  sudo bash scripts/build-macbook-suspend-test.sh --dry-run
+)
 ```
 
-Скрипт получает образ ядра, его штатные и внешние модули из подписанного кеша с выключенными локальными и удалёнными сборщиками. При отсутствии точного бинарника он завершится до сборки поколения. На этапе сборки поколения уже полученные бинарники защищены от GC. Это позволяет собрать initrd и системные файлы вокруг готовых драйверов. Результат должен ссылаться на `/nix/store/iwhz3dp3zggsp4i62a42rcpp40v1a03b-linux-7.3.8/bzImage`.
-
-Для записи подготовленного поколения добавьте его в отдельный именованный профиль, затем запустите `boot` из уже собранного результата. Используется обычная проверка Linux ESP. Команда `boot` готовит GRUB к следующему запуску без переключения текущей системы. До перезагрузки проверьте наличие обоих профилей в конфигурации GRUB.
+Если опция выключена, см. [Niri](NIRI.md#горизонтальный-свайп). При ошибке получения остановитесь. Скрипт получает девять выходов с обязательной проверкой подписей, отключёнными сборщиками и fallback, удерживает их от GC во время сборки системы. Niri, initrd и окружение могут собираться локально. После успешной проверки плана выполните отдельно
 
 ```bash
-experimental=$(readlink -f result-macbook-suspend-test)
-sudo nix-env --profile /nix/var/nix/profiles/system-profiles/macbook_suspend_test --set "$experimental"
-sudo "$experimental/bin/switch-to-configuration" boot
-sudo grep -E 'known_good_t2_6_18_35|macbook_suspend_test' /boot/grub/grub.cfg
+(
+  set -eu
+  profiles=/nix/var/nix/profiles/system-profiles
+  good="$profiles/known_good_t2_6_18_35"
+  test "$(readlink -e "$good/kernel")" = /nix/store/h38jyjhvrhmn0jyf6rf3rg6cxx7h79bd-linux-t2-6.18.35/bzImage
+  sudo bash scripts/build-macbook-suspend-test.sh --build
+  test "$(readlink -e result-macbook-suspend-test/kernel)" = /nix/store/iwhz3dp3zggsp4i62a42rcpp40v1a03b-linux-7.3.8/bzImage
+  find -L result-macbook-suspend-test/kernel-modules/lib/modules -path '*/updates/kait2en-wireless/*' -print
+)
 ```
+
+Проверьте наличие brcmfmac и hci_bcm4377. Только затем подготовьте следующую загрузку. Система проверяет Linux ESP перед обновлением GRUB. Команда boot оставляет работающую систему без переключения.
+
+```bash
+(
+  set -eu
+  profiles=/nix/var/nix/profiles/system-profiles
+  test "$(readlink -e "$profiles/known_good_t2_6_18_35/kernel")" = /nix/store/h38jyjhvrhmn0jyf6rf3rg6cxx7h79bd-linux-t2-6.18.35/bzImage
+  experimental=$(readlink -e result-macbook-suspend-test)
+  test "$(readlink -e "$experimental/kernel")" = /nix/store/iwhz3dp3zggsp4i62a42rcpp40v1a03b-linux-7.3.8/bzImage
+  sudo nix-env --profile "$profiles/macbook_wake_v33" --set "$experimental"
+  sudo "$experimental/bin/switch-to-configuration" boot
+  sudo grep -F known_good_t2_6_18_35 /boot/grub/grub.cfg
+  sudo grep -F macbook_wake_v33 /boot/grub/grub.cfg
+)
+```
+
+При любой ошибке не перезагружайтесь. Убедитесь в наличии обоих пунктов. После сохранения работы выполните `sudo systemctl reboot` и выберите macbook_wake_v33 в GRUB.
 
 После ручной перезагрузки проверьте версию и фактически выбранные драйверы.
 

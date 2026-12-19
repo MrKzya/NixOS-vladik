@@ -200,6 +200,9 @@ in
     && lib.all (name: builtins.elem name experiment.boot.initrd.kernelModules)
       [ "apple-t2-bridge" "apple-t2-vhci-hcd" "t2hid" "t2smc" "t2sbs" ]
     && !builtins.elem "apple-bce" experiment.boot.initrd.kernelModules
+    && lib.any (lib.hasInfix "macbook-wake /sys pre") experiment.systemd.services.systemd-suspend.serviceConfig.ExecStartPre
+    && lib.any (lib.hasInfix "macbook-wake /sys post") experiment.systemd.services.systemd-suspend.serviceConfig.ExecStartPost
+    && lib.any (lib.hasInfix "macbook-backlight-after-suspend") experiment.systemd.services.systemd-suspend.serviceConfig.ExecStartPost
     && builtins.length wakeRule == 1
     && lib.all (token: lib.hasInfix token (builtins.head wakeRule))
       [ ''ACTION=="add|change"'' ''SUBSYSTEM=="ieee80211"'' ''DRIVERS=="brcmfmac"''
@@ -211,6 +214,7 @@ in
   wake-rule = pkgs.runCommand "verify-wifi-rule" { nativeBuildInputs = [ pkgs.systemd ]; } ''
     cp ${pkgs.writeText "wifi.rules" (lib.concatLines wakeRule)} 99-wifi.rules
     udevadm verify 99-wifi.rules
+    bash ${./test-macbook-wake.sh} ${./macbook-wake.sh}
     touch "$out"
   '';
 
@@ -220,6 +224,7 @@ in
     cp -R ${pkgs.niri.src}/src .
     chmod -R u+w src
     patch --batch --fuzz=0 -p1 < ${../modules/hardware/patches/niri-adjacent-swipe.patch}
+    patch --batch --fuzz=0 -p1 < ${../modules/hardware/patches/niri-screenshot-pointer.patch}
     rustc --edition 2021 --test src/layout/scrolling/swipe.rs -o swipe-test
     ./swipe-test
     touch "$out"
@@ -388,7 +393,7 @@ in
   installer = pkgs.runCommand "installer-fixtures" { nativeBuildInputs = [ pkgs.bash pkgs.jq pkgs.shellcheck pkgs.python3 pkgs.git ]; } ''
     cd ${../.}
     for script in install.sh installer/*.sh installer/tests/*.sh scripts/*.sh; do bash -n "$script"; done
-    shellcheck -x install.sh installer/tests/{run,efi,qemu,qemu-guest}.sh scripts/{build-macbook-suspend-test,verify-linux-esp,macbook-backlight,macbook-backlight-after-suspend,dms-defaults,test-laptop-power}.sh
+    shellcheck -x install.sh installer/tests/{run,efi,qemu,qemu-guest}.sh scripts/{build-macbook-suspend-test,verify-linux-esp,macbook-backlight,macbook-backlight-after-suspend,macbook-wake,test-macbook-wake,dms-defaults,test-laptop-power}.sh
     bash installer/tests/run.sh
     bash installer/tests/efi.sh
     python installer/tests/test_progress.py

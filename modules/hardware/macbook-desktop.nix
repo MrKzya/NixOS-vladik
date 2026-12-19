@@ -7,7 +7,10 @@
   config = {
     programs.niri.package = lib.mkIf (config.programs.niri.enable && config.mySystem.macbook.adjacentSwipe.enable)
       (pkgs.niri.overrideAttrs (old: {
-        patches = (old.patches or [ ]) ++ [ ./patches/niri-adjacent-swipe.patch ];
+        patches = (old.patches or [ ]) ++ [
+          ./patches/niri-adjacent-swipe.patch
+          ./patches/niri-screenshot-pointer.patch
+        ];
       }));
 
     systemd.services.display-manager = lib.mkIf config.services.displayManager.ly.enable {

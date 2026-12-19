@@ -158,28 +158,34 @@
 +        } else if gesture.is_touchpad {
              self.working_area.size.w / VIEW_GESTURE_WORKING_AREA_MOVEMENT
          } else {
-@@ -3081,4 +3089,13 @@
+@@ -3081,4 +3089,19 @@
          let view_offset = pos + gesture.delta_from_tracker;
          gesture.current_view_offset = view_offset;
 +        if gesture.adjacent_swipe
 +            && self.options.layout.center_focused_column == CenterFocusedColumn::Never
 +        {
-+            let gaps = self.options.layout.gaps;
-+            let total = self.data.iter().map(|col| col.width + gaps).sum::<f64>() + gaps;
-+            if total <= self.working_area.size.w + 1. / self.scale {
-+                gesture.current_view_offset = gesture.delta_from_tracker;
-+            }
++            let gap = self.options.layout.gaps;
++            let area = self.working_area;
++            let widths = self.data.iter().map(|col| col.width);
++            let active_x = widths
++                .clone()
++                .take(self.active_column_idx)
++                .map(|w| w + gap)
++                .sum::<f64>();
++            let origin = active_x + gesture.delta_from_tracker + area.loc.x;
++            gesture.current_view_offset = gesture.delta_from_tracker
++                + swipe::movement(widths, gap, area.size.w, origin, pos, 1. / self.scale);
 +        }
 
          Some(true)
-@@ -3159,5 +3176,5 @@
+@@ -3159,5 +3182,5 @@
      }
 
 -    pub fn view_offset_gesture_end(&mut self, is_touchpad: Option<bool>) -> bool {
 +    pub fn view_offset_gesture_end(&mut self, is_touchpad: Option<bool>, cancelled: bool) -> bool {
          let ViewOffset::Gesture(gesture) = &mut self.view_offset else {
              return false;
-@@ -3168,14 +3185,15 @@
+@@ -3168,14 +3191,15 @@
          }
 
 -        // We do not handle cancelling, just like GNOME Shell doesn't. For this gesture, proper
@@ -201,7 +207,7 @@
 +        } else if gesture.is_touchpad {
              self.working_area.size.w / VIEW_GESTURE_WORKING_AREA_MOVEMENT
          } else {
-@@ -3184,5 +3202,9 @@
+@@ -3184,5 +3208,9 @@
          let velocity = gesture.tracker.velocity() * norm_factor;
          let pos = gesture.tracker.pos() * norm_factor;
 -        let current_view_offset = pos + gesture.delta_from_tracker;
@@ -212,14 +218,14 @@
 +        };
 
          if self.columns.is_empty() {
-@@ -3193,5 +3215,5 @@
+@@ -3193,5 +3221,5 @@
          // Figure out where the gesture would stop after deceleration.
          let end_pos = gesture.tracker.projected_end_pos() * norm_factor;
 -        let target_view_offset = end_pos + gesture.delta_from_tracker;
 +        let target_view_offset = end_pos + delta_from_tracker;
 
          // Compute the snapping points. These are where the view aligns with column boundaries on
-@@ -3383,12 +3405,49 @@
+@@ -3383,12 +3411,68 @@
          let active_col_x = self.column_x(self.active_column_idx);
          let target_view_pos = active_col_x + target_view_offset;
 -        let target_snap = snapping_points
@@ -241,6 +247,25 @@
 +                velocity,
 +                cancelled,
 +            );
++
++            // Do not reintroduce outer padding when both columns are already visible.
++            if self.columns.len() == 2
++                && self.options.layout.center_focused_column == CenterFocusedColumn::Never
++                && current_view_offset == delta_from_tracker
++                && stationary == delta_from_tracker
++            {
++                let left = active_col_x + stationary + area.loc.x;
++                let right = self.column_x(1) + self.data[1].width;
++                if left <= 1. / self.scale && right <= left + area.size.w + 1. / self.scale {
++                    if self.active_column_idx != idx {
++                        self.view_offset_to_restore = None;
++                        self.active_column_idx = idx;
++                    }
++                    let offset = active_col_x + stationary - self.column_x(idx);
++                    self.view_offset = ViewOffset::Static(offset);
++                    return true;
++                }
++            }
 +
 +            // Coincident snap points must not decide focus. Keep visible neighbors in place.
 +            let start = active_col_x + stationary;
@@ -274,7 +299,7 @@
 +        if !adjacent_swipe && !self.is_centering_focused_column() {
              // Focus the furthest window towards the direction of the gesture.
              if target_view_offset >= current_view_offset {
-@@ -3477,5 +3536,14 @@
+@@ -3477,5 +3561,14 @@
              current_view_offset + delta,
              target_view_offset,
 -            velocity,
@@ -290,7 +315,7 @@
 +            },
              self.options.animations.horizontal_view_movement.0,
          ));
-@@ -3512,5 +3580,5 @@
+@@ -3512,5 +3605,5 @@
          }
 
 -        self.view_offset_gesture_end(None);
@@ -299,7 +324,29 @@
 
 --- /dev/null
 +++ b/src/layout/scrolling/swipe.rs
-@@ -0,0 +1,90 @@
+@@ -0,0 +1,127 @@
++// Bound the preview only. Focus still uses the full gesture distance.
++pub fn movement(
++    mut widths: impl ExactSizeIterator<Item = f64>,
++    gap: f64,
++    width: f64,
++    origin: f64,
++    delta: f64,
++    pixel: f64,
++) -> f64 {
++    if widths.len() < 2 {
++        return delta;
++    }
++    let first = widths.next().unwrap();
++    let span = widths.fold(first, |x, w| x + gap + w);
++    if origin <= pixel && span <= origin + width + pixel {
++        return 0.;
++    }
++    let left = -gap - origin;
++    let right = span + gap - width - origin;
++    delta.clamp(left.min(0.), right.max(0.))
++}
++
 +// Return the focus and the desired view position before fitting the column.
 +pub fn destination(
 +    active: usize,
@@ -348,6 +395,21 @@
 +    use super::*;
 +
 +    #[test]
++    fn preview_bounds() {
++        for dx in [-5000., 5000.] {
++            assert_eq!(movement([560.].into_iter(), 8., 1000., -8., dx, 1.), dx);
++            // Both columns fit even without room for two outer gaps.
++            assert_eq!(movement([496., 496.].into_iter(), 8., 1000., 0., dx, 1.), 0.);
++        }
++        let pan = |x, dx| movement([300., 710., 450.].into_iter(), 8., 1000., x, dx, 1.);
++        assert_eq!(pan(-8., -200.), 0.);
++        assert_eq!(pan(-8., 200.), 200.);
++        assert_eq!(pan(-8., 5000.), 492.);
++        assert_eq!(pan(484., 200.), 0.);
++        assert_eq!(pan(484., -5000.), -492.);
++    }
++
++    #[test]
 +    fn edges_jitter_and_cancellation() {
 +        let one = [(0., 1000.)];
 +        assert_eq!(
@@ -392,7 +454,7 @@
 +}
 --- a/src/layout/tests.rs
 +++ b/src/layout/tests.rs
-@@ -3930,2 +3930,112 @@
+@@ -3930,2 +3930,158 @@
      }
  }
 +
@@ -401,10 +463,16 @@
 +    fn swipe(layout: &mut Layout<TestWindow>, dx: f64, cancel: bool) -> usize {
 +        let output = layout.active_output().unwrap().clone();
 +        let ws = layout.active_workspace().unwrap().id();
++        let start = layout.active_workspace().unwrap().scrolling().view_pos();
 +        layout.view_offset_gesture_begin_with_adjacent_snap(&output, None, true, true);
 +        let now = layout.clock.now_unadjusted();
 +        layout.view_offset_gesture_update(dx, now, true).unwrap();
 +        let before = layout.active_workspace().unwrap().scrolling().view_pos();
++        match layout.active_workspace().unwrap().scrolling().columns().count() {
++            1 => assert_ne!(before, start),
++            2 => assert_eq!(before, start),
++            _ => (),
++        }
 +        assert_eq!(layout.finish_view_gesture(Some(true), cancel), Some(output));
 +        let space = layout.active_workspace().unwrap().scrolling();
 +        assert!((space.view_pos() - before).abs() < 0.01);
@@ -504,4 +572,44 @@
 +            .id(),
 +        11
 +    );
++}
++
++#[test]
++fn adjacent_swipe_uneven_edges() {
++    let mut layout = check_ops([Op::AddOutput(1)]);
++    for (id, width) in [(1, 400), (2, 710), (3, 560)] {
++        check_ops_on_layout(
++            &mut layout,
++            [
++                Op::AddWindow {
++                    params: TestWindowParams::new(id),
++                },
++                Op::SetColumnWidth(SizeChange::SetFixed(width)),
++                Op::Communicate(id),
++                Op::CompleteAnimations,
++            ],
++        );
++    }
++    check_ops_on_layout(&mut layout, [Op::FocusColumnFirst, Op::CompleteAnimations]);
++    let output = layout.active_output().unwrap().clone();
++    let position = |l: &Layout<TestWindow>| l.active_workspace().unwrap().scrolling().view_pos();
++    let left = position(&layout);
++    let mut right = None;
++    for dx in [-9000., 9000., 9000., -9000.] {
++        layout.view_offset_gesture_begin_with_adjacent_snap(&output, None, true, true);
++        let now = layout.clock.now_unadjusted();
++        layout.view_offset_gesture_update(dx, now, true).unwrap();
++        let preview = position(&layout);
++        layout.finish_view_gesture(Some(true), false);
++        Op::CompleteAnimations.apply(&mut layout);
++        layout.verify_invariants();
++        let end = position(&layout);
++        assert!((preview - end).abs() < 0.01);
++        if dx < 0. {
++            assert_eq!(end, left);
++        } else {
++            assert!(end > left);
++            assert_eq!(end, *right.get_or_insert(end));
++        }
++    }
 +}

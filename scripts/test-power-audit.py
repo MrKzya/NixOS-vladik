@@ -2,7 +2,8 @@ import runpy
 import unittest
 from pathlib import Path
 
-compare = runpy.run_path(str(Path(__file__).with_name("power-audit.py")))["compare"]
+audit = runpy.run_path(str(Path(__file__).with_name("power-audit.py")))
+compare = audit["compare"]
 LOG = "PM: suspend entry (deep)\nACPI: PM: Waking up from system sleep state S3"
 
 
@@ -16,6 +17,14 @@ class Measurements(unittest.TestCase):
     def setUp(self):
         self.start = row(90, 90, 40, 4)
         self.end = row(3695, 95, 39.5, 5)
+
+    def test_cpu_deltas(self):
+        before = {(1, 0): ("a", 100), (2, 0): ("a", 0), (3, 0): ("b", 50)}
+        after = {(1, 0): ("a", 200), (2, 0): ("a", 50), (3, 1): ("b", 900)}
+        self.assertEqual(audit["busiest"](before, after, 2, 100), {"a": 75.0})
+        self.start["cpu0_idle_us"] = {"C7": 20, "C1": None, "C3": 70}
+        self.end["cpu0_idle_us"] = {"C7": 4000020, "C1": 60, "C3": 1}
+        self.assertEqual(compare(self.start, self.end)["cpu0_idle_percent"], {"C7": 80.0})
 
     def test_s3(self):
         out = compare(self.start, self.end, 60, LOG)

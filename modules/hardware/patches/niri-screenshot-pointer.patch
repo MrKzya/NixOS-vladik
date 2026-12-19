@@ -1,0 +1,8 @@
+--- a/src/ui/screenshot_ui.rs
++++ b/src/ui/screenshot_ui.rs
+@@ -689,3 +689,4 @@
+-        if *show_pointer {
++        // Keep only the live crosshair while dragging. Capture still honors show_pointer.
++        if *show_pointer && !button.is_dragging_selection() {
+             if let Some(pointer) = screenshot.pointer.clone() {
+                 push(pointer.into());

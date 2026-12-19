@@ -31,6 +31,10 @@ let
   ];
   cache = "https://nix.channings.me";
   cacheKey = "garage:JZet/fsItH8cJ6SKLci1+BuMIQGDfZSa/8GxGpKcxss=";
+  wake = pkgs.writeShellScript "macbook-wake" ''
+    export PATH=${lib.makeBinPath [ pkgs.coreutils ]}
+    ${builtins.readFile ../../scripts/macbook-wake.sh}
+  '';
   activeKernel = config.boot.kernelPackages.kernel;
 in
 {
@@ -43,6 +47,28 @@ in
   services.udev.extraRules = ''
     ACTION=="add|change", SUBSYSTEM=="ieee80211", SUBSYSTEMS=="pci", DRIVERS=="brcmfmac", ATTRS{vendor}=="0x14e4", ATTRS{device}=="0x4488", TEST=="device/power/wakeup", ATTR{device/power/wakeup}="disabled"
   '';
+
+  # PHY events do not cover every change to PCI wake policy.
+  systemd.services.systemd-suspend.serviceConfig = {
+    ExecStartPre = [ "-${wake} /sys pre" ];
+    ExecStartPost = lib.mkBefore [ "-${wake} /sys post" ];
+  };
+
+  # Give fbcon a chance to finish the handoff before tty2 gets its font.
+  systemd.services.display-manager = lib.mkIf config.services.displayManager.ly.enable {
+    serviceConfig.ExecStartPre = lib.mkBefore [
+      "-${pkgs.writeShellScript "wait-for-intel-fb" ''
+        for ((i=0; i<30; i++)); do
+          if [[ -r /sys/class/graphics/fb0/name ]] &&
+             [[ $(</sys/class/graphics/fb0/name) == i915* ]]; then
+            exit 0
+          fi
+          ${pkgs.coreutils}/bin/sleep 0.1
+        done
+        echo "i915 framebuffer unavailable before Ly" >&2
+      ''}"
+    ];
+  };
 
   boot = {
     kernelPackages = lib.mkForce (pkgs.linuxPackagesFor kernel);

@@ -51,6 +51,31 @@ def battery(device):
                 watts=None if power is None else abs(power) / 1e6)
 
 
+def process_ticks():
+    ticks = {}
+    for path in Path("/proc").glob("[0-9]*/stat"):
+        try:
+            name, _, fields = path.read_text(errors="replace").rpartition(") ")
+        except OSError:
+            continue
+        data = fields.split()
+        if len(data) >= 20:
+            # PID and starttime distinguish recycled PIDs. Never read command lines.
+            ticks[(path.parent.name, data[19])] = (name.partition("(")[2], int(data[11]) + int(data[12]))
+    return ticks
+
+
+def busiest(before, after, elapsed, hz):
+    totals = {}
+    for key in before.keys() & after.keys():
+        name, ticks = after[key]
+        delta = ticks - before[key][1]
+        if delta > 0:
+            totals[name] = totals.get(name, 0) + delta
+    return {name: round(100 * totals[name] / (elapsed * hz), 2)
+            for name in sorted(totals, key=totals.get, reverse=True)[:10]}
+
+
 def sample():
     supplies = sorted(Path("/sys/class/power_supply").glob("*"))
     cpu = Path("/sys/devices/system/cpu")
@@ -84,6 +109,10 @@ def sample():
         wifi_wake={p.name: read(p / "power/wakeup") for p in pci
                    if read(p / "vendor") == "0x14e4" and read(p / "device") == "0x4488"},
         sleep_mode=read("/sys/power/mem_sleep"), success=number(pm / "success"), fail=number(pm / "fail"),
+        bluetooth_wake={p.name: read(p / "power/wakeup") for p in pci
+                        if read(p / "vendor") == "0x14e4" and read(p / "device") == "0x5fa0"},
+        rtc_alarms={p.name: read(p / "wakealarm") for p in Path("/sys/class/rtc").glob("rtc*")},
+        lid={p.parent.name: read(p) for p in Path("/proc/acpi/button/lid").glob("*/state")},
         wake_irq=number("/sys/power/pm_wakeup_irq"),
         pci_active=[p.name for p in pci if read(p / "power/runtime_status") == "active"],
         processes=command("ps", "-eo", "comm,rss,pcpu", "--sort=-rss").splitlines()[:16],
@@ -103,6 +132,12 @@ def compare(a, b, minutes=None, log=""):
         for key, value in a.get("counters", {}).items():
             if key in b.get("counters", {}):
                 result[key + "_per_awake_s"] = (b["counters"][key] - value) / awake
+        idle = b.get("cpu0_idle_us", {})
+        result["cpu0_idle_percent"] = {
+            k: round((idle[k] - v) / (awake * 10000), 2)
+            for k, v in a.get("cpu0_idle_us", {}).items()
+            if v is not None and idle.get(k) is not None and idle[k] >= v
+        }
     if minutes is not None:
         cycles = {k: b[k] - a[k] if None not in (a[k], b[k]) else None for k in ("success", "fail")}
         result.update(cycles, deep_entry="PM: suspend entry (deep)" in log,
@@ -145,16 +180,21 @@ def main():
         last["comparison"] = compare(first, last, args.minutes, log)
         print(json.dumps(last))
         return
-    first = previous = None
+    first = previous = previous_ticks = None
     for _ in range(args.count):
         if previous:
             time.sleep(args.interval)
         row = sample()
+        ticks = process_ticks() if args.count > 1 else {}
         if previous:
             row["interval"] = compare(previous, row)
+            elapsed = row["interval"]["awake_s"]
+            if elapsed > 0:
+                row["interval"]["cpu_percent_by_name"] = busiest(
+                    previous_ticks, ticks, elapsed, os.sysconf("SC_CLK_TCK"))
             row["since_start"] = compare(first, row)
         first = first or row
-        previous = row
+        previous, previous_ticks = row, ticks
         print(json.dumps(row), flush=True)
 
 
