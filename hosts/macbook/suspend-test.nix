@@ -54,18 +54,15 @@ in
     ExecStartPost = lib.mkBefore [ "-${wake} /sys post" ];
   };
 
-  # Give fbcon a chance to finish the handoff before tty2 gets its font.
+  mySystem.macbook.adjacentSwipe.enable = lib.mkDefault true;
+
+  # Ly measures the terminal before switching VTs. Apply the font on the visible VT.
   systemd.services.display-manager = lib.mkIf config.services.displayManager.ly.enable {
     serviceConfig.ExecStartPre = lib.mkBefore [
-      "-${pkgs.writeShellScript "wait-for-intel-fb" ''
-        for ((i=0; i<30; i++)); do
-          if [[ -r /sys/class/graphics/fb0/name ]] &&
-             [[ $(</sys/class/graphics/fb0/name) == i915* ]]; then
-            exit 0
-          fi
-          ${pkgs.coreutils}/bin/sleep 0.1
-        done
-        echo "i915 framebuffer unavailable before Ly" >&2
+      "-${pkgs.writeShellScript "ly-activate-vt" ''
+        if [[ $(</sys/class/tty/tty0/active) == tty1 ]]; then
+          exec ${pkgs.kbd}/bin/chvt ${toString config.services.displayManager.ly.settings.tty}
+        fi
       ''}"
     ];
   };

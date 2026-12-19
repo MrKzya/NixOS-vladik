@@ -41,5 +41,5 @@ jobs:
           nix flake check --no-build --no-update-lock-file "path:$fixture"
           checks="path:$fixture#checks.x86_64-linux."
           nix build --no-link --no-update-lock-file \
-            "$checks"{installer,shell-config,minegrub,laptop-power-fixtures,wake-rule,niri-swipe} \
+            "$checks"{installer,shell-config,minegrub,laptop-power-fixtures,wake-rule,niri-swipe,niri-package} \
             "${checks}niri-"{generic,macbook,macbook-suspend-test,macbook-fn,optional-bindings,live,thinkpad,vm,vmware}

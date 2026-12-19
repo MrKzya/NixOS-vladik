@@ -95,12 +95,17 @@
         };
       };
 
-      packages.${system} = nixpkgs.lib.optionalAttrs (!(builtins.pathExists ./hosts/vm/installer.local.nix)) {
+      packages.${system} = {
+        niri-macbook = nixpkgs.legacyPackages.${system}.niri.overrideAttrs (old: {
+          patches = (old.patches or [ ]) ++ [ ./modules/hardware/patches/niri-adjacent-swipe.patch ];
+        });
+      } // nixpkgs.lib.optionalAttrs (!(builtins.pathExists ./hosts/vm/installer.local.nix)) {
         vm = hosts.vm.config.system.build.vm;
       };
       checks.${system} = import ./scripts/checks.nix {
         pkgs = nixpkgs.legacyPackages.${system};
         inherit hosts;
+        inherit (inputs.self.packages.${system}) niri-macbook;
         systems = inputs.self.nixosConfigurations;
       };
 

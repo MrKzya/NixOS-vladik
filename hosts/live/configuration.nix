@@ -1,4 +1,4 @@
-{ config, lib, modulesPath, options, pkgs, ... }:
+{ config, inputs, lib, modulesPath, options, pkgs, ... }:
 
 {
   imports = [
@@ -49,9 +49,7 @@
     system = lib.mapAttrs (_: _: { enable = false; }) options.mySystem.system;
   };
 
-  programs.niri.package = pkgs.niri.overrideAttrs (old: {
-    patches = (old.patches or [ ]) ++ [ ../../modules/hardware/patches/niri-adjacent-swipe.patch ];
-  });
+  programs.niri.package = inputs.self.packages.${pkgs.stdenv.hostPlatform.system}.niri-macbook;
 
   services = {
     displayManager.ly.enable = lib.mkForce false;

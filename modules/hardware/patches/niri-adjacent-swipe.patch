@@ -1,393 +1,109 @@
+--- a/src/niri.rs
++++ b/src/niri.rs
+@@ -370,6 +370,7 @@
+     pub pointer_inside_hot_corner: bool,
+     pub tablet_cursor_location: Option<Point<f64, Logical>>,
+     pub gesture_swipe_3f_cumulative: Option<(f64, f64)>,
++    pub column_swipe: Option<(WorkspaceId, f64)>,
+     pub overview_scroll_swipe_gesture: ScrollSwipeGesture,
+     pub vertical_wheel_tracker: ScrollTracker,
+     pub horizontal_wheel_tracker: ScrollTracker,
+@@ -2581,6 +2582,7 @@
+             pointer_inside_hot_corner: false,
+             tablet_cursor_location: None,
+             gesture_swipe_3f_cumulative: None,
++            column_swipe: None,
+             overview_scroll_swipe_gesture: ScrollSwipeGesture::new(),
+             vertical_wheel_tracker: ScrollTracker::new(120),
+             horizontal_wheel_tracker: ScrollTracker::new(120),
 --- a/src/input/mod.rs
 +++ b/src/input/mod.rs
-@@ -3829,5 +3829,10 @@
+@@ -56,6 +56,7 @@
+ use crate::utils::{center, get_monotonic_time, CastSessionId, ResizeEdge};
+
+ pub mod backend_ext;
++pub(crate) mod column_swipe;
+ pub mod move_grab;
+ pub mod pick_color_grab;
+ pub mod pick_window_grab;
+@@ -3739,6 +3740,7 @@
+     }
+
+     fn on_gesture_swipe_begin<I: InputBackend>(&mut self, event: I::GestureSwipeBeginEvent) {
++        self.niri.column_swipe = None;
+         if self.niri.window_mru_ui.is_open() {
+             // Don't start swipe gestures while in the MRU.
+             return;
+@@ -3800,6 +3802,11 @@
+             }
+         }
+
++        if let Some((_, dx)) = &mut self.niri.column_swipe {
++            *dx += delta_x;
++            return;
++        }
++
+         let is_overview_open = self.niri.layout.is_overview_open();
+
+         if let Some((cx, cy)) = &mut self.niri.gesture_swipe_3f_cumulative {
+@@ -3813,18 +3820,14 @@
+
+                 if let Some(output) = self.niri.output_under_cursor() {
+                     if cx.abs() > cy.abs() {
+-                        let output_ws = if is_overview_open {
+-                            self.niri.workspace_under_cursor(true)
+-                        } else {
+-                            // We don't want to accidentally "catch" the wrong workspace during
+-                            // animations.
+-                            self.niri.output_under_cursor().and_then(|output| {
+-                                let mon = self.niri.layout.monitor_for_output(&output)?;
+-                                Some((output, mon.active_workspace_ref()))
+-                            })
+-                        };
+-
+-                        if let Some((output, ws)) = output_ws {
++                        if !is_overview_open {
++                            // Defer to the same action as Mod+Left/Right on release.
++                            self.niri.column_swipe =
++                                self.niri.layout.active_workspace().map(|ws| (ws.id(), cx));
++                            return;
++                        }
++
++                        if let Some((output, ws)) = self.niri.workspace_under_cursor(true) {
+                             let ws_idx = self.niri.layout.find_workspace_by_id(ws.id()).unwrap().0;
                              self.niri
                                  .layout
--                                .view_offset_gesture_begin(&output, Some(ws_idx), true);
-+                                .view_offset_gesture_begin_with_adjacent_snap(
-+                                    &output,
-+                                    Some(ws_idx),
-+                                    true,
-+                                    !is_overview_open,
-+                                );
-                         }
-                     } else {
-@@ -3906,5 +3911,8 @@
-         }
+@@ -3897,6 +3900,24 @@
 
--        let res = self.niri.layout.view_offset_gesture_end(Some(true));
-+        let res = self
-+            .niri
-+            .layout
-+            .finish_view_gesture(Some(true), event.cancelled());
-         if let Some(output) = res {
-             self.niri.queue_redraw(&output);
---- a/src/layout/mod.rs
-+++ b/src/layout/mod.rs
-@@ -3652,4 +3652,19 @@
-         is_touchpad: bool,
-     ) {
-+        self.view_offset_gesture_begin_with_adjacent_snap(
-+            output,
-+            workspace_idx,
-+            is_touchpad,
-+            false,
-+        );
-+    }
+     fn on_gesture_swipe_end<I: InputBackend>(&mut self, event: I::GestureSwipeEndEvent) {
+         self.niri.gesture_swipe_3f_cumulative = None;
 +
-+    pub fn view_offset_gesture_begin_with_adjacent_snap(
-+        &mut self,
-+        output: &Output,
-+        workspace_idx: Option<usize>,
-+        is_touchpad: bool,
-+        adjacent_swipe: bool,
-+    ) {
-         let monitors = match &mut self.monitor_set {
-             MonitorSet::Normal { monitors, .. } => monitors,
-@@ -3663,9 +3678,9 @@
-                     || idx != workspace_idx.unwrap_or(monitor.active_workspace_idx)
-                 {
--                    ws.view_offset_gesture_end(None);
-+                    ws.view_offset_gesture_end(None, true);
-                     continue;
-                 }
-
--                ws.view_offset_gesture_begin(is_touchpad);
-+                ws.view_offset_gesture_begin(is_touchpad, adjacent_swipe);
-             }
-         }
-@@ -3704,4 +3719,12 @@
-
-     pub fn view_offset_gesture_end(&mut self, is_touchpad: Option<bool>) -> Option<Output> {
-+        self.finish_view_gesture(is_touchpad, false)
-+    }
-+
-+    pub fn finish_view_gesture(
-+        &mut self,
-+        is_touchpad: Option<bool>,
-+        cancelled: bool,
-+    ) -> Option<Output> {
-         let monitors = match &mut self.monitor_set {
-             MonitorSet::Normal { monitors, .. } => monitors,
-@@ -3711,5 +3734,5 @@
-         for monitor in monitors {
-             for ws in &mut monitor.workspaces {
--                if ws.view_offset_gesture_end(is_touchpad) {
-+                if ws.view_offset_gesture_end(is_touchpad, cancelled) {
-                     return Some(monitor.output.clone());
-                 }
-@@ -4907,5 +4930,5 @@
-                             // Cancel the view offset gesture after workspace switches, moves, etc.
-                             if !self.overview_open && ws_idx != mon.active_workspace_idx {
--                                ws.view_offset_gesture_end(None);
-+                                ws.view_offset_gesture_end(None, false);
-                             }
-                         }
-@@ -4916,5 +4939,5 @@
-                 for ws in workspaces {
-                     ws.refresh(false, false);
--                    ws.view_offset_gesture_end(None);
-+                    ws.view_offset_gesture_end(None, false);
-                 }
-             }
---- a/src/layout/workspace.rs
-+++ b/src/layout/workspace.rs
-@@ -1869,6 +1869,7 @@
-     }
-
--    pub fn view_offset_gesture_begin(&mut self, is_touchpad: bool) {
--        self.scrolling.view_offset_gesture_begin(is_touchpad);
-+    pub fn view_offset_gesture_begin(&mut self, is_touchpad: bool, adjacent_swipe: bool) {
-+        self.scrolling
-+            .view_offset_gesture_begin(is_touchpad, adjacent_swipe);
-     }
-
-@@ -1883,6 +1884,7 @@
-     }
-
--    pub fn view_offset_gesture_end(&mut self, is_touchpad: Option<bool>) -> bool {
--        self.scrolling.view_offset_gesture_end(is_touchpad)
-+    pub fn view_offset_gesture_end(&mut self, is_touchpad: Option<bool>, cancelled: bool) -> bool {
-+        self.scrolling
-+            .view_offset_gesture_end(is_touchpad, cancelled)
-     }
-
---- a/src/layout/scrolling.rs
-+++ b/src/layout/scrolling.rs
-@@ -28,6 +28,9 @@
- use crate::window::ResolvedWindowRules;
-
-+mod swipe;
-+
- /// Amount of touchpad movement to scroll the view for the width of one working area.
- const VIEW_GESTURE_WORKING_AREA_MOVEMENT: f64 = 1200.;
-+const ADJACENT_SWIPE_WORKING_AREA_MOVEMENT: f64 = 500.;
-
- /// A scrollable-tiling space for windows.
-@@ -133,4 +136,5 @@
-     /// Whether the gesture is controlled by the touchpad.
-     is_touchpad: bool,
-+    adjacent_swipe: bool,
-
-     // If this gesture is for drag-and-drop scrolling, this is the last event's unadjusted
-@@ -3010,5 +3014,5 @@
-     }
-
--    pub fn view_offset_gesture_begin(&mut self, is_touchpad: bool) {
-+    pub fn view_offset_gesture_begin(&mut self, is_touchpad: bool, adjacent_swipe: bool) {
-         if self.columns.is_empty() {
-             return;
-@@ -3026,4 +3030,5 @@
-             stationary_view_offset: self.view_offset.stationary(),
-             is_touchpad,
-+            adjacent_swipe,
-             dnd_last_event_time: None,
-             dnd_nonzero_start_time: None,
-@@ -3049,4 +3054,5 @@
-             stationary_view_offset: self.view_offset.stationary(),
-             is_touchpad: false,
-+            adjacent_swipe: false,
-             dnd_last_event_time: Some(self.clock.now_unadjusted()),
-             dnd_nonzero_start_time: None,
-@@ -3073,5 +3079,7 @@
-         gesture.tracker.push(delta_x, timestamp);
-
--        let norm_factor = if gesture.is_touchpad {
-+        let norm_factor = if gesture.adjacent_swipe {
-+            self.working_area.size.w / ADJACENT_SWIPE_WORKING_AREA_MOVEMENT
-+        } else if gesture.is_touchpad {
-             self.working_area.size.w / VIEW_GESTURE_WORKING_AREA_MOVEMENT
-         } else {
-@@ -3081,4 +3089,19 @@
-         let view_offset = pos + gesture.delta_from_tracker;
-         gesture.current_view_offset = view_offset;
-+        if gesture.adjacent_swipe
-+            && self.options.layout.center_focused_column == CenterFocusedColumn::Never
-+        {
-+            let gap = self.options.layout.gaps;
-+            let area = self.working_area;
-+            let widths = self.data.iter().map(|col| col.width);
-+            let active_x = widths
-+                .clone()
-+                .take(self.active_column_idx)
-+                .map(|w| w + gap)
-+                .sum::<f64>();
-+            let origin = active_x + gesture.delta_from_tracker + area.loc.x;
-+            gesture.current_view_offset = gesture.delta_from_tracker
-+                + swipe::movement(widths, gap, area.size.w, origin, pos, 1. / self.scale);
-+        }
-
-         Some(true)
-@@ -3159,5 +3182,5 @@
-     }
-
--    pub fn view_offset_gesture_end(&mut self, is_touchpad: Option<bool>) -> bool {
-+    pub fn view_offset_gesture_end(&mut self, is_touchpad: Option<bool>, cancelled: bool) -> bool {
-         let ViewOffset::Gesture(gesture) = &mut self.view_offset else {
-             return false;
-@@ -3168,14 +3191,15 @@
-         }
-
--        // We do not handle cancelling, just like GNOME Shell doesn't. For this gesture, proper
--        // cancelling would require keeping track of the original active column, and then updating
--        // it in all the right places (adding columns, removing columns, etc.) -- quite a bit of
--        // effort and bug potential.
--
-         // Take into account any idle time between the last event and now.
-         let now = self.clock.now_unadjusted();
-         gesture.tracker.push(0., now);
-
--        let norm_factor = if gesture.is_touchpad {
-+        let adjacent_swipe = gesture.adjacent_swipe;
-+        let stationary = gesture.stationary_view_offset;
-+        let delta_from_tracker = gesture.delta_from_tracker;
-+
-+        let norm_factor = if adjacent_swipe {
-+            self.working_area.size.w / ADJACENT_SWIPE_WORKING_AREA_MOVEMENT
-+        } else if gesture.is_touchpad {
-             self.working_area.size.w / VIEW_GESTURE_WORKING_AREA_MOVEMENT
-         } else {
-@@ -3184,5 +3208,9 @@
-         let velocity = gesture.tracker.velocity() * norm_factor;
-         let pos = gesture.tracker.pos() * norm_factor;
--        let current_view_offset = pos + gesture.delta_from_tracker;
-+        let current_view_offset = if adjacent_swipe {
-+            gesture.current_view_offset
-+        } else {
-+            pos + delta_from_tracker
-+        };
-
-         if self.columns.is_empty() {
-@@ -3193,5 +3221,5 @@
-         // Figure out where the gesture would stop after deceleration.
-         let end_pos = gesture.tracker.projected_end_pos() * norm_factor;
--        let target_view_offset = end_pos + gesture.delta_from_tracker;
-+        let target_view_offset = end_pos + delta_from_tracker;
-
-         // Compute the snapping points. These are where the view aligns with column boundaries on
-@@ -3383,12 +3411,68 @@
-         let active_col_x = self.column_x(self.active_column_idx);
-         let target_view_pos = active_col_x + target_view_offset;
--        let target_snap = snapping_points
--            .iter()
--            .min_by_key(|snap| NotNan::new((snap.view_pos - target_view_pos).abs()).unwrap())
--            .unwrap();
-+        let swipe_snap;
-+        let target_snap = if adjacent_swipe {
-+            let area = self.working_area;
-+            let columns = self
-+                .column_xs(self.data.iter().copied())
-+                .zip(self.data.iter().map(|col| col.width));
-+            let (idx, view) = swipe::destination(
-+                self.active_column_idx,
-+                columns,
-+                active_col_x + delta_from_tracker + area.loc.x,
-+                area.size.w,
-+                pos,
-+                velocity,
-+                cancelled,
-+            );
-+
-+            // Do not reintroduce outer padding when both columns are already visible.
-+            if self.columns.len() == 2
-+                && self.options.layout.center_focused_column == CenterFocusedColumn::Never
-+                && current_view_offset == delta_from_tracker
-+                && stationary == delta_from_tracker
++        if let Some((workspace, dx)) = self.niri.column_swipe.take() {
++            if !self.niri.layout.is_overview_open()
++                && !self.niri.screenshot_ui.is_open()
++                && !self.niri.window_mru_ui.is_open()
++                && self.niri.layout.active_workspace().is_some_and(|ws| ws.id() == workspace)
 +            {
-+                let left = active_col_x + stationary + area.loc.x;
-+                let right = self.column_x(1) + self.data[1].width;
-+                if left <= 1. / self.scale && right <= left + area.size.w + 1. / self.scale {
-+                    if self.active_column_idx != idx {
-+                        self.view_offset_to_restore = None;
-+                        self.active_column_idx = idx;
-+                    }
-+                    let offset = active_col_x + stationary - self.column_x(idx);
-+                    self.view_offset = ViewOffset::Static(offset);
-+                    return true;
++                if let Some(right) = column_swipe::step(dx, event.cancelled()) {
++                    let action = if right {
++                        Action::FocusColumnRight
++                    } else {
++                        Action::FocusColumnLeft
++                    };
++                    self.do_action(action, false);
 +                }
 +            }
-+
-+            // Coincident snap points must not decide focus. Keep visible neighbors in place.
-+            let start = active_col_x + stationary;
-+            let view = view
-+                .filter(|_| current_view_offset != delta_from_tracker)
-+                .map_or(start, |x| {
-+                    let left = snapping_points.first().unwrap().view_pos.min(start);
-+                    let right = snapping_points.last().unwrap().view_pos.max(start);
-+                    (x - area.loc.x).clamp(left, right)
-+                });
-+            let offset = self.compute_new_view_offset_for_column(
-+                Some(view),
-+                idx,
-+                Some(self.active_column_idx),
-+            );
-+            swipe_snap = Snap {
-+                col_idx: idx,
-+                view_pos: self.column_x(idx) + offset,
-+            };
-+            &swipe_snap
-+        } else {
-+            snapping_points
-+                .iter()
-+                .min_by_key(|snap| NotNan::new((snap.view_pos - target_view_pos).abs()).unwrap())
-+                .unwrap()
-+        };
-
-         let mut new_col_idx = target_snap.col_idx;
-
--        if !self.is_centering_focused_column() {
-+        if !adjacent_swipe && !self.is_centering_focused_column() {
-             // Focus the furthest window towards the direction of the gesture.
-             if target_view_offset >= current_view_offset {
-@@ -3477,5 +3561,14 @@
-             current_view_offset + delta,
-             target_view_offset,
--            velocity,
-+            if adjacent_swipe {
-+                let limit = self.working_area.size.w * 2.;
-+                if cancelled || (current_view_offset + delta - target_view_offset).abs() < 1. {
-+                    0.
-+                } else {
-+                    velocity.clamp(-limit, limit)
-+                }
-+            } else {
-+                velocity
-+            },
-             self.options.animations.horizontal_view_movement.0,
-         ));
-@@ -3512,5 +3605,5 @@
-         }
-
--        self.view_offset_gesture_end(None);
-+        self.view_offset_gesture_end(None, false);
-     }
-
---- /dev/null
-+++ b/src/layout/scrolling/swipe.rs
-@@ -0,0 +1,127 @@
-+// Bound the preview only. Focus still uses the full gesture distance.
-+pub fn movement(
-+    mut widths: impl ExactSizeIterator<Item = f64>,
-+    gap: f64,
-+    width: f64,
-+    origin: f64,
-+    delta: f64,
-+    pixel: f64,
-+) -> f64 {
-+    if widths.len() < 2 {
-+        return delta;
-+    }
-+    let first = widths.next().unwrap();
-+    let span = widths.fold(first, |x, w| x + gap + w);
-+    if origin <= pixel && span <= origin + width + pixel {
-+        return 0.;
-+    }
-+    let left = -gap - origin;
-+    let right = span + gap - width - origin;
-+    delta.clamp(left.min(0.), right.max(0.))
-+}
-+
-+// Return the focus and the desired view position before fitting the column.
-+pub fn destination(
-+    active: usize,
-+    columns: impl Iterator<Item = (f64, f64)>,
-+    origin: f64,
-+    width: f64,
-+    delta: f64,
-+    velocity: f64,
-+    cancelled: bool,
-+) -> (usize, Option<f64>) {
-+    if cancelled || width <= 0. || delta.abs() < width * 0.10 {
-+        return (active, None);
-+    }
-+    let right = delta > 0.;
-+    let mut candidates =
-+        columns
-+            .enumerate()
-+            .filter(|(i, _)| if right { *i > active } else { *i < active });
-+    if delta.abs() < width * 0.5 {
-+        let near = if right {
-+            candidates.next()
-+        } else {
-+            candidates.last()
-+        };
-+        return (near.map_or(active, |(i, _)| i), None);
-+    }
-+
-+    // Only extrapolate the last 60 ms, even on a fast release.
-+    let drift = (velocity * 0.06).clamp(-width * 0.1, width * 0.1);
-+    let view = origin + delta + drift;
-+    let center = view + width / 2.;
-+    let mut best = active;
-+    let mut distance = f64::INFINITY;
-+    for (idx, (left, size)) in candidates {
-+        let d = (left - center).max(center - left - size).max(0.);
-+        if d < distance || (d == distance && right) {
-+            distance = d;
-+            best = idx;
++            return;
 +        }
-+    }
-+    (best, (best != active).then_some(view))
+
+         let mut handled = false;
+         let res = self.niri.layout.workspace_switch_gesture_end(Some(true));
+--- /dev/null
++++ b/src/input/column_swipe.rs
+@@ -0,0 +1,26 @@
++// The previous gesture used 10% of 500 touchpad units per working area.
++pub fn step(dx: f64, cancelled: bool) -> Option<bool> {
++    (!cancelled && dx.abs() >= 50.).then_some(dx > 0.)
 +}
 +
 +#[cfg(test)]
@@ -395,221 +111,73 @@
 +    use super::*;
 +
 +    #[test]
-+    fn preview_bounds() {
-+        for dx in [-5000., 5000.] {
-+            assert_eq!(movement([560.].into_iter(), 8., 1000., -8., dx, 1.), dx);
-+            // Both columns fit even without room for two outer gaps.
-+            assert_eq!(movement([496., 496.].into_iter(), 8., 1000., 0., dx, 1.), 0.);
++    fn threshold_and_direction() {
++        for dx in [-49., 0., 49.] {
++            assert_eq!(step(dx, false), None);
 +        }
-+        let pan = |x, dx| movement([300., 710., 450.].into_iter(), 8., 1000., x, dx, 1.);
-+        assert_eq!(pan(-8., -200.), 0.);
-+        assert_eq!(pan(-8., 200.), 200.);
-+        assert_eq!(pan(-8., 5000.), 492.);
-+        assert_eq!(pan(484., 200.), 0.);
-+        assert_eq!(pan(484., -5000.), -492.);
++        assert_eq!(step(-50., false), Some(false));
++        assert_eq!(step(50., false), Some(true));
 +    }
 +
 +    #[test]
-+    fn edges_jitter_and_cancellation() {
-+        let one = [(0., 1000.)];
-+        assert_eq!(
-+            destination(0, one.into_iter(), 0., 1000., 900., 0., false),
-+            (0, None)
-+        );
-+        let pair = [(0., 490.), (510., 490.)];
-+        let swipe = |i, dx, cancel| destination(i, pair.into_iter(), 0., 1000., dx, 5000., cancel);
-+        assert_eq!(swipe(0, 99., false), (0, None));
-+        assert_eq!(swipe(0, 200., false), (1, None));
-+        assert_eq!(swipe(1, -200., false), (0, None));
-+        assert_eq!(swipe(1, 800., false), (1, None));
-+        assert_eq!(swipe(0, 800., true), (0, None));
-+    }
-+
-+    #[test]
-+    fn long_swipe_and_bounded_inertia() {
-+        let cols = (0..10).map(|i| (i as f64 * 500., 490.));
-+        let swipe = |dx, v| destination(0, cols.clone(), 0., 1000., dx, v, false);
-+        assert_eq!(swipe(300., 20000.), (1, None));
-+        assert_eq!(swipe(2250., 0.), (5, Some(2250.)));
-+        assert_eq!(swipe(2250., 20000.), (5, Some(2350.)));
-+        assert_eq!(swipe(5000., 0.).0, 9);
-+        assert_eq!(destination(9, cols, 4000., 1000., -2250., 0., false).0, 4);
-+    }
-+
-+    #[test]
-+    fn uneven_columns_and_gaps() {
-+        let cols = [
-+            (0., 400.),
-+            (410., 100.),
-+            (520., 1100.),
-+            (1630., 60.),
-+            (1700., 900.),
-+        ];
-+        let swipe = |dx| destination(0, cols.into_iter(), 0., 1000., dx, 0., false).0;
-+        assert_eq!(swipe(1100.), 2);
-+        assert_eq!(swipe(1125.), 3);
-+        assert_eq!(swipe(1160.), 3);
-+        assert_eq!(swipe(1250.), 4);
++    fn reversal_and_cancel() {
++        assert_eq!(step(500. - 490., false), None);
++        assert_eq!(step(500. - 700., false), Some(false));
++        assert_eq!(step(9000., true), None);
++        assert_eq!(step(-9000., true), None);
 +    }
 +}
 --- a/src/layout/tests.rs
 +++ b/src/layout/tests.rs
-@@ -3930,2 +3930,158 @@
+@@ -3929,3 +3929,51 @@
+         check_ops_with_options(options, ops);
      }
  }
 +
 +#[test]
-+fn adjacent_swipe_layout() {
-+    fn swipe(layout: &mut Layout<TestWindow>, dx: f64, cancel: bool) -> usize {
-+        let output = layout.active_output().unwrap().clone();
-+        let ws = layout.active_workspace().unwrap().id();
-+        let start = layout.active_workspace().unwrap().scrolling().view_pos();
-+        layout.view_offset_gesture_begin_with_adjacent_snap(&output, None, true, true);
-+        let now = layout.clock.now_unadjusted();
-+        layout.view_offset_gesture_update(dx, now, true).unwrap();
-+        let before = layout.active_workspace().unwrap().scrolling().view_pos();
-+        match layout.active_workspace().unwrap().scrolling().columns().count() {
-+            1 => assert_ne!(before, start),
-+            2 => assert_eq!(before, start),
-+            _ => (),
-+        }
-+        assert_eq!(layout.finish_view_gesture(Some(true), cancel), Some(output));
-+        let space = layout.active_workspace().unwrap().scrolling();
-+        assert!((space.view_pos() - before).abs() < 0.01);
-+        Op::CompleteAnimations.apply(layout);
-+        layout.verify_invariants();
-+        assert_eq!(layout.active_workspace().unwrap().id(), ws);
-+        layout
-+            .active_workspace()
-+            .unwrap()
-+            .scrolling()
-+            .active_column_idx()
-+    }
++fn adjacent_swipe_matches_column_focus() {
++    use crate::input::column_swipe::step;
 +
-+    let mut layout = check_ops([Op::AddOutput(1), Op::AddOutput(2), Op::FocusOutput(1)]);
-+    for id in 1..=10 {
-+        check_ops_on_layout(
-+            &mut layout,
-+            [
-+                Op::AddWindow {
-+                    params: TestWindowParams::new(id),
-+                },
-+                Op::SetColumnWidth(SizeChange::SetFixed(560)),
-+                Op::Communicate(id),
-+                Op::CompleteAnimations,
-+            ],
-+        );
-+        if id == 1 {
-+            assert_eq!(swipe(&mut layout, 900., false), 0);
-+        }
-+        if id == 2 {
-+            let start = layout.active_workspace().unwrap().scrolling().view_pos();
-+            assert_eq!(swipe(&mut layout, -100., false), 0);
-+            assert_eq!(
-+                layout.active_workspace().unwrap().scrolling().view_pos(),
-+                start
++    for count in [1, 2, 3, 5, 10] {
++        let mut layout = check_ops([Op::AddOutput(1)]);
++        for id in 1..=count {
++            let width = [540, 560, 800, 370, 680][(id - 1) % 5];
++            check_ops_on_layout(
++                &mut layout,
++                [
++                    Op::AddWindow {
++                        params: TestWindowParams::new(id),
++                    },
++                    Op::SetColumnWidth(SizeChange::SetFixed(width)),
++                    Op::Communicate(id),
++                    Op::CompleteAnimations,
++                ],
 +            );
-+            assert_eq!(swipe(&mut layout, 100., false), 1);
 +        }
-+    }
-+    check_ops_on_layout(&mut layout, [Op::FocusColumnFirst, Op::CompleteAnimations]);
-+    assert_eq!(swipe(&mut layout, 1000., true), 0);
-+    assert_eq!(swipe(&mut layout, 1000., false), 5);
-+    assert_eq!(swipe(&mut layout, 9000., false), 9);
-+    check_ops_on_layout(
-+        &mut layout,
-+        [
-+            Op::ConsumeOrExpelWindowLeft { id: None },
-+            Op::ToggleColumnTabbedDisplay,
-+            Op::CompleteAnimations,
-+        ],
-+    );
-+    assert_eq!(swipe(&mut layout, -100., false), 7);
-+    check_ops_on_layout(
-+        &mut layout,
-+        [
-+            Op::FullscreenWindow(8),
-+            Op::Communicate(8),
-+            Op::CompleteAnimations,
-+        ],
-+    );
-+    assert_eq!(swipe(&mut layout, 100., false), 8);
-+    let mut floating = TestWindowParams::new(11);
-+    floating.is_floating = true;
-+    check_ops_on_layout(
-+        &mut layout,
-+        [Op::AddWindow { params: floating }, Op::CompleteAnimations],
-+    );
-+    swipe(&mut layout, -100., false);
-+    assert_eq!(
-+        *layout
-+            .active_workspace()
-+            .unwrap()
-+            .active_window()
-+            .unwrap()
-+            .id(),
-+        11
-+    );
-+    check_ops_on_layout(
-+        &mut layout,
-+        [
-+            Op::FocusWorkspaceDown,
-+            Op::CompleteAnimations,
-+            Op::AddWindow {
-+                params: TestWindowParams::new(12),
-+            },
-+            Op::CompleteAnimations,
-+        ],
-+    );
-+    assert_eq!(swipe(&mut layout, -300., false), 0);
-+    Op::FocusWorkspaceUp.apply(&mut layout);
-+    assert_eq!(
-+        *layout
-+            .active_workspace()
-+            .unwrap()
-+            .active_window()
-+            .unwrap()
-+            .id(),
-+        11
-+    );
-+}
-+
-+#[test]
-+fn adjacent_swipe_uneven_edges() {
-+    let mut layout = check_ops([Op::AddOutput(1)]);
-+    for (id, width) in [(1, 400), (2, 710), (3, 560)] {
-+        check_ops_on_layout(
-+            &mut layout,
-+            [
-+                Op::AddWindow {
-+                    params: TestWindowParams::new(id),
-+                },
-+                Op::SetColumnWidth(SizeChange::SetFixed(width)),
-+                Op::Communicate(id),
-+                Op::CompleteAnimations,
-+            ],
-+        );
-+    }
-+    check_ops_on_layout(&mut layout, [Op::FocusColumnFirst, Op::CompleteAnimations]);
-+    let output = layout.active_output().unwrap().clone();
-+    let position = |l: &Layout<TestWindow>| l.active_workspace().unwrap().scrolling().view_pos();
-+    let left = position(&layout);
-+    let mut right = None;
-+    for dx in [-9000., 9000., 9000., -9000.] {
-+        layout.view_offset_gesture_begin_with_adjacent_snap(&output, None, true, true);
-+        let now = layout.clock.now_unadjusted();
-+        layout.view_offset_gesture_update(dx, now, true).unwrap();
-+        let preview = position(&layout);
-+        layout.finish_view_gesture(Some(true), false);
-+        Op::CompleteAnimations.apply(&mut layout);
-+        layout.verify_invariants();
-+        let end = position(&layout);
-+        assert!((preview - end).abs() < 0.01);
-+        if dx < 0. {
-+            assert_eq!(end, left);
-+        } else {
-+            assert!(end > left);
-+            assert_eq!(end, *right.get_or_insert(end));
++        check_ops_on_layout(&mut layout, [Op::FocusColumnFirst, Op::CompleteAnimations]);
++        let mut expected = 0usize;
++        for dx in [9000., -9000.] {
++            for _ in 0..=count {
++                let start = layout.active_workspace().unwrap().scrolling().view_pos();
++                let previous = expected;
++                if dx > 0. {
++                    expected = (expected + 1).min(count - 1);
++                } else {
++                    expected = expected.saturating_sub(1);
++                }
++                match step(dx, false) {
++                    Some(true) => layout.focus_right(),
++                    Some(false) => layout.focus_left(),
++                    None => unreachable!(),
++                }
++                Op::CompleteAnimations.apply(&mut layout);
++                layout.verify_invariants();
++                let space = layout.active_workspace().unwrap().scrolling();
++                assert_eq!(space.active_column_idx(), expected);
++                if count <= 2 || expected == previous {
++                    assert_eq!(space.view_pos(), start);
++                }
++            }
 +        }
 +    }
 +}

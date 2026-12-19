@@ -1,17 +1,12 @@
-{ config, lib, pkgs, ... }:
+{ config, inputs, lib, pkgs, ... }:
 
 {
   options.mySystem.macbook.adjacentSwipe.enable = lib.mkEnableOption
-    "distance-aware three-finger swipes between Niri columns (experimental)";
+    "one-column three-finger swipes in Niri";
 
   config = {
     programs.niri.package = lib.mkIf (config.programs.niri.enable && config.mySystem.macbook.adjacentSwipe.enable)
-      (pkgs.niri.overrideAttrs (old: {
-        patches = (old.patches or [ ]) ++ [
-          ./patches/niri-adjacent-swipe.patch
-          ./patches/niri-screenshot-pointer.patch
-        ];
-      }));
+      inputs.self.packages.${pkgs.stdenv.hostPlatform.system}.niri-macbook;
 
     systemd.services.display-manager = lib.mkIf config.services.displayManager.ly.enable {
       after = [ "systemd-vconsole-setup.service" ];

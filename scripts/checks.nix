@@ -1,4 +1,4 @@
-{ pkgs, hosts, systems }:
+{ pkgs, hosts, systems, niri-macbook }:
 
 let
   inherit (pkgs) lib;
@@ -218,14 +218,18 @@ in
     touch "$out"
   '';
 
+  niri-package = test "niri-package-identity" (
+    experiment.programs.niri.package.drvPath == niri-macbook.drvPath
+      && live.programs.niri.package.drvPath == niri-macbook.drvPath
+  );
+
   niri-swipe = pkgs.runCommand "niri-swipe-tests" {
-    nativeBuildInputs = [ pkgs.patch pkgs.rustc ];
+    nativeBuildInputs = [ pkgs.patch pkgs.rustc pkgs.stdenv.cc ];
   } ''
     cp -R ${pkgs.niri.src}/src .
     chmod -R u+w src
     patch --batch --fuzz=0 -p1 < ${../modules/hardware/patches/niri-adjacent-swipe.patch}
-    patch --batch --fuzz=0 -p1 < ${../modules/hardware/patches/niri-screenshot-pointer.patch}
-    rustc --edition 2021 --test src/layout/scrolling/swipe.rs -o swipe-test
+    rustc --edition 2021 --test src/input/column_swipe.rs -o swipe-test
     ./swipe-test
     touch "$out"
   '';
